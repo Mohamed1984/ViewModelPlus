@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+	  <TargetFramework>netstandard2</TargetFramework>
+	  <ImplicitUsings>enable</ImplicitUsings>
+	  <Nullable>enable</Nullable>
+	  <LangVersion>latest</LangVersion>
+	  <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+	  <PackageVersion>1.0.10</PackageVersion>
+  </PropertyGroup>
+
+	<PropertyGroup>
+		<BaseOutputPath>J:\Google Drive\Software projects\SharedLibraries</BaseOutputPath>
+	</PropertyGroup>
+
+</Project>

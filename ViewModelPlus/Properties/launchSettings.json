@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "ViewModelPlus": {
+      "commandName": "Project"
+    },
+    "Profile 1": {
+      "commandName": "DebugRoslynComponent",
+      "targetProject": "..\\TestViewModelPlus\\TestViewModelPlus.csproj"
+    }
+  }
+}
