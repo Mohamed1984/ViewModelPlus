@@ -1,5 +1,9 @@
 # ViewModelPlus
 
+[![ViewModelPlus](https://img.shields.io/nuget/v/ViewModelPlus?label=ViewModelPlus)](https://www.nuget.org/packages/ViewModelPlus)
+[![ViewModelPlus.Annotations](https://img.shields.io/nuget/v/ViewModelPlus.Annotations?label=ViewModelPlus.Annotations)](https://www.nuget.org/packages/ViewModelPlus.Annotations)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
+
 ViewModelPlus is a Roslyn incremental source generator that writes view-model boilerplate for .NET UI apps. You annotate private fields and methods of a `partial` class; at compile time it generates bindable properties, change notifications, async-operation state and validation.
 
 Current versions: generator **1.1.88**, annotations **1.0.10**.
@@ -49,12 +53,21 @@ Current versions: generator **1.1.88**, annotations **1.0.10**.
 
 ## Installation
 
-ViewModelPlus ships as two NuGet packages, both netstandard2.0:
+ViewModelPlus ships as two NuGet packages on [nuget.org](https://www.nuget.org), both netstandard2.0:
 
 | Package | Contents |
 | --- | --- |
-| `ViewModelPlus` | The source generator (an analyzer; adds no runtime dependency). |
-| `ViewModelPlus.Annotations` | The attributes you put in your code. |
+| [`ViewModelPlus`](https://www.nuget.org/packages/ViewModelPlus) | The source generator (an analyzer; adds no runtime dependency). |
+| [`ViewModelPlus.Annotations`](https://www.nuget.org/packages/ViewModelPlus.Annotations) | The attributes you put in your code. |
+
+From the command line:
+
+```
+dotnet add package ViewModelPlus
+dotnet add package ViewModelPlus.Annotations
+```
+
+Or in the project file:
 
 ```xml
 <ItemGroup>
