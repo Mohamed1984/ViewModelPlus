@@ -279,7 +279,15 @@ namespace <#=NamespaceName#>
 
 		public async Task<<#=t.PureReturnTypeName#>> <#=t.ModifiedMethodName#>(<#=t.ParameterListDeclaration#>)
 		{
-			
+			<#if(Options.HandleAsyncTaskExceptions){#>
+			//a new run starts: clear errors of the previous run
+			if(__<#=t.ModifiedMethodName#>TaskExceptionMessage!=null)
+				<#=t.ModifiedMethodName#>TaskExceptionMessage=null;
+			<#if(Options.GenerateUnifiedAsyncTaskExceptionProperty){#>
+			if(__asyncTaskExceptionMessage!=null)
+				AsyncTaskExceptionMessage=null;
+			<#}}#>
+
 			<#=t.ModifiedMethodName#>IsRunning=true;
 
 			<#if(Options.HandleAsyncTaskExceptions){#>try
@@ -314,6 +322,15 @@ namespace <#=NamespaceName#>
 
 		public async Task <#=t.ModifiedMethodName#>(<#=t.ParameterListDeclaration#>)
 		{
+			<#if(Options.HandleAsyncTaskExceptions){#>
+			//a new run starts: clear errors of the previous run
+			if(__<#=t.ModifiedMethodName#>TaskExceptionMessage!=null)
+				<#=t.ModifiedMethodName#>TaskExceptionMessage=null;
+			<#if(Options.GenerateUnifiedAsyncTaskExceptionProperty){#>
+			if(__asyncTaskExceptionMessage!=null)
+				AsyncTaskExceptionMessage=null;
+			<#}}#>
+
 			<#=t.ModifiedMethodName#>IsRunning=true;
 
 			<#if(Options.HandleAsyncTaskExceptions){#>try

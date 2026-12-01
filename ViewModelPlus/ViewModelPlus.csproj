@@ -9,7 +9,7 @@
 		<!--<PreserveCompilationContext>true</PreserveCompilationContext>
 		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>-->
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-		<PackageVersion>1.1.87</PackageVersion>
+		<PackageVersion>1.1.88</PackageVersion>
 		<IncludeBuildOutput>false</IncludeBuildOutput>
 		<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
 		<CompilerGeneratedFilesOutputPath>.</CompilerGeneratedFilesOutputPath>

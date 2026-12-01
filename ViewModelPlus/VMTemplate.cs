@@ -347,14 +347,24 @@ foreach(var propName in depManager.GetPropertiesDependentOn("IsValid"))
 		{
 			if(t.PureReturnTypeName!=null)
 			{
-			
+
             this.Write("\r\n\t\tpublic async Task<");
             this.Write(this.ToStringHelper.ToStringWithCulture(t.PureReturnTypeName));
             this.Write("> ");
             this.Write(this.ToStringHelper.ToStringWithCulture(t.ModifiedMethodName));
             this.Write("(");
             this.Write(this.ToStringHelper.ToStringWithCulture(t.ParameterListDeclaration));
-            this.Write(")\r\n\t\t{\r\n\t\t\t\r\n\t\t\t");
+            this.Write(")\r\n\t\t{\r\n\t\t\t");
+if(Options.HandleAsyncTaskExceptions){
+            this.Write("//a new run starts: clear errors of the previous run\r\n\t\t\tif(__");
+            this.Write(this.ToStringHelper.ToStringWithCulture(t.ModifiedMethodName));
+            this.Write("TaskExceptionMessage!=null)\r\n\t\t\t\t");
+            this.Write(this.ToStringHelper.ToStringWithCulture(t.ModifiedMethodName));
+            this.Write("TaskExceptionMessage=null;\r\n\t\t\t");
+if(Options.GenerateUnifiedAsyncTaskExceptionProperty){
+            this.Write("if(__asyncTaskExceptionMessage!=null)\r\n\t\t\t\tAsyncTaskExceptionMessage=null;\r\n\t\t\t");
+}}
+            this.Write("\r\n\t\t\t");
             this.Write(this.ToStringHelper.ToStringWithCulture(t.ModifiedMethodName));
             this.Write("IsRunning=true;\r\n\r\n\t\t\t");
 if(Options.HandleAsyncTaskExceptions){
@@ -383,12 +393,22 @@ if(Options.GenerateUnifiedAsyncTaskExceptionProperty){
 			}
 			else
 			{
-			
+
             this.Write("\r\n\t\tpublic async Task ");
             this.Write(this.ToStringHelper.ToStringWithCulture(t.ModifiedMethodName));
             this.Write("(");
             this.Write(this.ToStringHelper.ToStringWithCulture(t.ParameterListDeclaration));
             this.Write(")\r\n\t\t{\r\n\t\t\t");
+if(Options.HandleAsyncTaskExceptions){
+            this.Write("//a new run starts: clear errors of the previous run\r\n\t\t\tif(__");
+            this.Write(this.ToStringHelper.ToStringWithCulture(t.ModifiedMethodName));
+            this.Write("TaskExceptionMessage!=null)\r\n\t\t\t\t");
+            this.Write(this.ToStringHelper.ToStringWithCulture(t.ModifiedMethodName));
+            this.Write("TaskExceptionMessage=null;\r\n\t\t\t");
+if(Options.GenerateUnifiedAsyncTaskExceptionProperty){
+            this.Write("if(__asyncTaskExceptionMessage!=null)\r\n\t\t\t\tAsyncTaskExceptionMessage=null;\r\n\t\t\t");
+}}
+            this.Write("\r\n\t\t\t");
             this.Write(this.ToStringHelper.ToStringWithCulture(t.ModifiedMethodName));
             this.Write("IsRunning=true;\r\n\r\n\t\t\t");
 if(Options.HandleAsyncTaskExceptions){
@@ -415,7 +435,7 @@ if(Options.GenerateUnifiedAsyncTaskExceptionProperty){
             this.Write("IsRunning=false;\r\n\t\t}\r\n\t\t\t");
 
 			}
-			
+
             this.Write("\r\n\t\tprivate bool __");
             this.Write(this.ToStringHelper.ToStringWithCulture(t.ModifiedMethodName));
             this.Write("IsRunning=false;\r\n\r\n\t\tpublic bool ");
