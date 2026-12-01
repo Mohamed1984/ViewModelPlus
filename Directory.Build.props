@@ -1,0 +1,14 @@
+<Project>
+
+  <!-- Metadata shared by both NuGet packages -->
+  <PropertyGroup>
+	<Authors>Mohamed Hamdy Merzban</Authors>
+	<Copyright>Copyright (c) 2026 Mohamed Hamdy Merzban</Copyright>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
+	<PackageReadmeFile>README.md</PackageReadmeFile>
+	<PackageProjectUrl>https://github.com/Mohamed1984/ViewModelPlus</PackageProjectUrl>
+	<RepositoryUrl>https://github.com/Mohamed1984/ViewModelPlus</RepositoryUrl>
+	<RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+</Project>

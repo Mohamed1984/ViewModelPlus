@@ -7,10 +7,17 @@
 	  <LangVersion>latest</LangVersion>
 	  <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 	  <PackageVersion>1.0.10</PackageVersion>
+	  <Description>Attributes for the ViewModelPlus source generator: notified properties, computed properties, notified tasks and validation for MVVM view models.</Description>
+	  <PackageTags>mvvm;viewmodel;source-generator;inotifypropertychanged;maui;wpf;winui;avalonia</PackageTags>
   </PropertyGroup>
 
-	<PropertyGroup>
+	<!-- Local builds write to the shared local feed; CI (GitHub Actions) uses the default output path -->
+	<PropertyGroup Condition="'$(GITHUB_ACTIONS)' != 'true'">
 		<BaseOutputPath>J:\Google Drive\Software projects\SharedLibraries</BaseOutputPath>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
+	</ItemGroup>
 
 </Project>

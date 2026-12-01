@@ -1102,3 +1102,5 @@ The messages are cleared only when they hold a value, so a run that follows a su
 | `TestViewModelPlus/` | A sample console project that exercises the generator. |
 
 Both projects create their NuGet package on every build (`GeneratePackageOnBuild`) with the version fixed in `PackageVersion`. NuGet caches packages by version, so bump `PackageVersion` for every change and update consuming projects. The IDE keeps a loaded generator in memory, so restart it after upgrading. To reuse a version number during development, clear the cache with `dotnet nuget locals global-packages --clear`.
+
+**Publishing.** `.github/workflows/ci.yml` builds and packs both projects on every push and pull request to `main`. Publishing a GitHub Release runs `.github/workflows/release.yml`, which pushes both packages to nuget.org through Trusted Publishing (no API key stored). Annotations goes first because the generator package depends on it. A package whose `PackageVersion` already exists on nuget.org is skipped, so bump only the package(s) you changed before creating the release. `TestViewModelPlus` is not built in CI because it consumes the published packages.

@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      # Only the two packable projects are built: TestViewModelPlus consumes the published packages.
+      - name: Restore
+        run: |
+          dotnet restore ViewModelPlus.Annotations/ViewModelPlus.Annotations.csproj
+          dotnet restore ViewModelPlus/ViewModelPlus.csproj
+
+      - name: Pack
+        run: |
+          dotnet pack ViewModelPlus.Annotations/ViewModelPlus.Annotations.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true -p:GeneratePackageOnBuild=false -o artifacts/annotations
+          dotnet pack ViewModelPlus/ViewModelPlus.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true -p:GeneratePackageOnBuild=false -o artifacts/generator
+
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts/**/*.nupkg
+          if-no-files-found: error

@@ -7,3 +7,12 @@
 /TestViewModelPlus/obj
 /ViewModelPlus/obj
 /.vs/ViewModelPlus/v18
+/ViewModelPlus.Annotations/obj/Debug/netstandard2/ViewModelPlus.Annotations.AssemblyInfo.cs
+/ViewModelPlus.Annotations/obj/Debug/netstandard2/ViewModelPlus.Annotations.csproj.FileListAbsolute.txt
+
+# Build output, packages and user files
+[Oo]bj/
+[Bb]in/
+artifacts/
+.vs/
+*.csproj.user

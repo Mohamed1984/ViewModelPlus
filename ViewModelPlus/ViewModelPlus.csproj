@@ -14,35 +14,41 @@
 		<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
 		<CompilerGeneratedFilesOutputPath>.</CompilerGeneratedFilesOutputPath>
 		<EnforceExtendedAnalyzerRules>false</EnforceExtendedAnalyzerRules>
+		<Description>Roslyn incremental source generator that writes view-model boilerplate: notified properties, computed properties, notified tasks and validation. Requires the ViewModelPlus.Annotations package.</Description>
+		<PackageTags>mvvm;viewmodel;source-generator;roslyn;inotifypropertychanged;maui;wpf;winui;avalonia</PackageTags>
+		
 	</PropertyGroup>
 
 	<ItemGroup>
-	  <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" />
+	  <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" PrivateAssets="all" />
 	  <PackageReference Include="System.CodeDom" Version="9.0.4" />
-	  <PackageReference Include="ViewModelPlus.Annotations" Version="1.0.10" GeneratePathProperty="true" />
+	  <ProjectReference Include="..\ViewModelPlus.Annotations\ViewModelPlus.Annotations.csproj" />
+	  <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
 	</ItemGroup>
 
 	<PropertyGroup>
 		<GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDependencyTargetPaths</GetTargetPathDependsOn>
+	</PropertyGroup>
+
+	<!-- Local builds write to the shared local feed; CI (GitHub Actions) uses the default output path -->
+	<PropertyGroup Condition="'$(GITHUB_ACTIONS)' != 'true'">
 		<BaseOutputPath>J:\Google Drive\Software projects\SharedLibraries</BaseOutputPath>
 	</PropertyGroup>
 
-	<Target Name="GetDependencyTargetPaths">
+	<!-- The generator loads the annotations assembly at run time, so it ships next to the generator DLL -->
+	<Target Name="GetDependencyTargetPaths" DependsOnTargets="ResolveAssemblyReferences">
 		<ItemGroup>
-			<!--<TargetPathWithTargetPlatformMoniker Include="$(PKGSystem_Text_Json)/lib/netstandard2.0/System.Text.Json.dll" IncludeRuntimeDependency="false" />
-			<TargetPathWithTargetPlatformMoniker Include="$(PKGMicrosoft_Bcl_AsyncInterfaces)/lib/netstandard2.0/Microsoft.Bcl.AsyncInterfaces.dll" IncludeRuntimeDependency="false" />
-			<TargetPathWithTargetPlatformMoniker Include="$(PKGSystem_Text_Encodings_Web)/lib/netstandard2.0/System.Text.Encodings.Web.dll" IncludeRuntimeDependency="false" />-->
-			<TargetPathWithTargetPlatformMoniker Include="$(PKGViewModelPlus_Annotations)/lib/netstandard2.0/ViewModelPlus.Annotations.dll" IncludeRuntimeDependency="false" />
+			<AnnotationsDll Include="@(ReferencePath)" Condition="'%(Filename)' == 'ViewModelPlus.Annotations'" />
+			<TargetPathWithTargetPlatformMoniker Include="@(AnnotationsDll)" IncludeRuntimeDependency="false" />
+		</ItemGroup>
+	</Target>
 
-
-			<!--Pack both our DLL and the dependencies into a generated Nuget Package-->
-			<None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="/analyzers/dotnet/cs" Visible="false" />
-			<!--<None Include="$(PKGSystem_Text_Json)\lib\netstandard2.0\System.Text.Json.dll" Pack="true" PackagePath="/analyzers/dotnet/cs" Visible="false" />
-			<None Include="$(PKGMicrosoft_Bcl_AsyncInterfaces)\lib\netstandard2.0\Microsoft.Bcl.AsyncInterfaces.dll" Pack="true" PackagePath="/analyzers/dotnet/cs" Visible="false"></None>
-			<None Include="$(PKGSystem_Text_Encodings_Web)\lib\netstandard2.0\System.Text.Encodings.Web.dll" Pack="true" PackagePath="/analyzers/dotnet/cs" Visible="false"></None>-->
-			
-			
-			<None Include="$(PKGViewModelPlus_Annotations)/lib/netstandard2.0/ViewModelPlus.Annotations.dll" Pack="true" PackagePath="/analyzers/dotnet/cs" Visible="false"></None>
+	<!-- Pack both our DLL and the annotations DLL into the analyzers folder of the NuGet package -->
+	<Target Name="AddAnalyzerPackFiles" BeforeTargets="_GetPackageFiles" DependsOnTargets="ResolveAssemblyReferences">
+		<ItemGroup>
+			<PackAnnotationsDll Include="@(ReferencePath)" Condition="'%(Filename)' == 'ViewModelPlus.Annotations'" />
+			<None Include="$(TargetPath)" Pack="true" PackagePath="/analyzers/dotnet/cs" Visible="false" />
+			<None Include="@(PackAnnotationsDll)" Pack="true" PackagePath="/analyzers/dotnet/cs" Visible="false" />
 		</ItemGroup>
 	</Target>
 

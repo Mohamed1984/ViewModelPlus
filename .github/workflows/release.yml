@@ -1,0 +1,67 @@
+name: Release
+
+# Publishes both packages to nuget.org when a GitHub Release is published.
+# Versions come from <PackageVersion> in each csproj; a package whose version already
+# exists on nuget.org is skipped, so bump only the package(s) you changed.
+on:
+  release:
+    types: [ published ]
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Restore
+        run: |
+          dotnet restore ViewModelPlus.Annotations/ViewModelPlus.Annotations.csproj
+          dotnet restore ViewModelPlus/ViewModelPlus.csproj
+
+      - name: Pack
+        run: |
+          dotnet pack ViewModelPlus.Annotations/ViewModelPlus.Annotations.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true -p:GeneratePackageOnBuild=false -o artifacts/annotations
+          dotnet pack ViewModelPlus/ViewModelPlus.csproj -c Release --no-restore -p:ContinuousIntegrationBuild=true -p:GeneratePackageOnBuild=false -o artifacts/generator
+
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts/**/*.nupkg
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # lets NuGet/login request a short-lived OIDC token
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts
+
+      # Trusted Publishing: exchanges the OIDC token for a temporary API key (valid for 1 hour)
+      - name: NuGet login
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: MohamedMerzban1984
+
+      # The generator package depends on the annotations package, so that one goes first
+      - name: Push ViewModelPlus.Annotations
+        run: dotnet nuget push "artifacts/annotations/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Push ViewModelPlus
+        run: dotnet nuget push "artifacts/generator/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
