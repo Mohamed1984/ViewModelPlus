@@ -1,30 +1,39 @@
 ﻿using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Text;
 
 namespace ViewModelPlus.ParsedEntities
 {
-	internal sealed record ViewModelClass
-	{
-		public static ViewModelClass Create(INamedTypeSymbol classSymbol,
-			ExtendViewModelAttribute attr)
-		{
-			var result = new ViewModelClass
-			{
-				FullClassName = classSymbol.ToDisplayString(),
-				Attribute = attr,
-				ReferencedNamespaces = classSymbol.GetAllReferencedNamespaces().ToEquatableSet()
-			};
-			return result;
-		}
+    internal sealed record ViewModelClass
+    {
+        public static ViewModelClass Create(
+            INamedTypeSymbol classSymbol,
+            ExtendViewModelAttribute attr,
+            IEnumerable<ExceptionHandlerDescriptor>? externalGlobalsHandlers = null)
+        {
+            var ns = classSymbol.ContainingNamespace is null || classSymbol.ContainingNamespace.IsGlobalNamespace
+                ? ""
+                : classSymbol.ContainingNamespace.ToDisplayString();
 
-		public string FullClassName;
+            var result = new ViewModelClass
+            {
+                FullClassName = classSymbol.ToDisplayString(),
+                NamespaceName = ns,
+                Attribute = attr,
+                ReferencedNamespaces = classSymbol.GetAllReferencedNamespaces().ToEquatableSet(),
+                ExternalGlobalsHandlers = (externalGlobalsHandlers ?? Array.Empty<ExceptionHandlerDescriptor>()).ToEquatableSet()
+            };
+            return result;
+        }
 
-		public ExtendViewModelAttribute Attribute;
+        public string FullClassName;
 
-		public EquatableSet<string> ReferencedNamespaces;
-	}
+        public string NamespaceName;
+
+        public ExtendViewModelAttribute Attribute;
+
+        public EquatableSet<string> ReferencedNamespaces;
+
+        public EquatableSet<ExceptionHandlerDescriptor> ExternalGlobalsHandlers;
+    }
 }

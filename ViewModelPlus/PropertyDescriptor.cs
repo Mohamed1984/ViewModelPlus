@@ -1,190 +1,179 @@
-﻿using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Dynamic;
-using System.Text;
+﻿using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
 using ViewModelPlus.ParsedEntities;
 
 namespace ViewModelPlus
 {
-	internal sealed record PropertyDescriptor
-	{
-		private PropertyDescriptor()
-		{
-		}
+    internal sealed record PropertyDescriptor
+    {
+        private PropertyDescriptor() { }
 
-		public static PropertyDescriptor Create(IFieldSymbol f, NotifyPropertyAttribute notifyPropertyAttr
-			, IEnumerable<string> propertiesDependentOn
-			, IEnumerable<string> alsoNotifyProperties)
-		{
-			var nestedAttrs = f.GetSymbolAttributes<NotifyNestedPropertyAttribute>();
+        public static PropertyDescriptor Create(
+            IFieldSymbol field,
+            NotifyPropertyAttribute notifyPropertyAttr,
+            IEnumerable<string> propertiesDependentOn,
+            IEnumerable<string> alsoNotifyProperties)
+        {
+            var propertyName = GeneratorUtils.CapitalizeFirstLetter(field.Name, out _);
+            var baseTypeName = field.Type.ToDisplayString();
+            var isBaseNullable = IsNullableType(field.Type);
+            var (label, description) = ExtractDisplayMetadata(field);
 
-			var pd = new PropertyDescriptor();
+            var nestedAttrs = field.GetSymbolAttributes<NotifyNestedPropertyAttribute>();
+            var nestedProps = new List<PropertyDescriptor>(nestedAttrs.Length);
 
-			var PropertyName = GeneratorUtils.CapitalizeFirstLetter(f.Name, out var modified);
+            foreach (var nattr in nestedAttrs)
+            {
+                var subProp = field.Type.GetPathProperty(nattr.Path);
+                if (subProp is null) // diagnostic already reported
+                    continue;
 
-			pd.PropertyName = PropertyName;
-			pd.FieldNameBase = f.Name;
-			pd.FieldNamePath = null;
-			pd.FieldNameLValue = f.Name;
-			pd.FieldNameRValue = f.Name;
+                var subPropType = subProp.Type;
+                var subPropTypeName = subPropType.ToDisplayString();
+                var fieldNameRValue = ComputeFieldNameRValue(field.Name, nattr.Path, field.Type, isBaseNullable);
+                var hasNullConditionalAccess = isBaseNullable || fieldNameRValue.Contains("?.");
+                var isSubPropNullable = hasNullConditionalAccess || IsNullableType(subPropType);
+                var (nestedLabel, nestedDescription) = ExtractDisplayMetadata(subProp);
 
-			pd.TypeName = f.Type.ToDisplayString();
-			pd.TypeNameWithNullity = pd.TypeName;
+                nestedProps.Add(new PropertyDescriptor
+                {
+                    PropertyName = nattr.PropertyName,
+                    TypeName = subPropTypeName,
+                    IsNullable = isSubPropNullable,
+                    TypeNameWithNullity = hasNullConditionalAccess
+                        ? GetPropertyTypeWithNullity(subPropType)
+                        : subPropTypeName,
+                    BasePropertyName = propertyName,
+                    BaseObjectTypeName = baseTypeName,
+                    HasNullableBaseProperty = isBaseNullable,
+                    FieldNameBase = field.Name,
+                    FieldNamePath = nattr.Path,
+                    FieldNameLValue = $"{field.Name}.{nattr.Path}",
+                    FieldNameRValue = fieldNameRValue,
+                    PrivateSetter = notifyPropertyAttr.PrivateSetter,
+                    PropertiesDependentOn = nattr.DependsOn.ToEquatableSet(),
+                    AlsoNotifyProperties = nattr.AlsoNotify.ToEquatableSet(),
+                    ValidationAttributes = subProp.GetValidationAttributes()
+                        .Select(AttributeDescriptor.Create)
+                        .ToEquatableSet(),
+                    Label = nestedLabel,
+                    Description = nestedDescription,
+                    NestedProps = EquatableSet<PropertyDescriptor>.Empty
+                });
+            }
 
-			pd.PrivateSetter = notifyPropertyAttr.PrivateSetter;
+            return new PropertyDescriptor
+            {
+                PropertyName = propertyName,
+                TypeName = baseTypeName,
+                IsNullable = isBaseNullable,
+                TypeNameWithNullity = baseTypeName,
+                FieldNameBase = field.Name,
+                FieldNamePath = null,
+                FieldNameLValue = field.Name,
+                FieldNameRValue = field.Name,
+                PrivateSetter = notifyPropertyAttr.PrivateSetter,
+                PropertiesDependentOn = propertiesDependentOn.ToEquatableSet(),
+                AlsoNotifyProperties = alsoNotifyProperties.ToEquatableSet(),
+                ValidationAttributes = field.GetValidationAttributes()
+                    .Select(AttributeDescriptor.Create)
+                    .ToEquatableSet(),
+                Label = label,
+                Description = description,
+                NestedProps = nestedProps.Count == 0
+                    ? EquatableSet<PropertyDescriptor>.Empty
+                    : nestedProps.ToEquatableSet()
+            };
+        }
 
-			if (f.Type.NullableAnnotation == NullableAnnotation.Annotated
-				|| f.Type.SpecialType == SpecialType.System_Nullable_T)
-				pd.IsNullable = true;
+        public string PropertyName { get; set; } = "";
+        public string TypeName { get; set; } = "";
+        public bool IsNullable { get; set; }
+        public string TypeNameWithNullity { get; set; } = "";
 
+        // Nested property metadata
+        public string? BasePropertyName { get; set; }
+        public string? BaseObjectTypeName { get; set; }
+        public bool HasNullableBaseProperty { get; set; }
 
-			pd.PropertiesDependentOn = propertiesDependentOn.ToEquatableSet();
+        public string FieldNameBase { get; set; } = "";
+        public string? FieldNamePath { get; set; }
+        public string FieldNameLValue { get; set; } = "";
+        public string FieldNameRValue { get; set; } = "";
 
-			pd.AlsoNotifyProperties = alsoNotifyProperties.ToEquatableSet();
+        public EquatableSet<string> PropertiesDependentOn { get; set; } = EquatableSet<string>.Empty;
+        public EquatableSet<string> AlsoNotifyProperties { get; set; } = EquatableSet<string>.Empty;
 
-			pd.ValidationAttributes = f.GetValidationAttributes().Select(e => AttributeDescriptor.Create(e)).ToEquatableSet();
+        public string? Label { get; set; }
+        public string? Description { get; set; }
 
-			var dispAttrs = f.GetAttribute("System.ComponentModel.DataAnnotations.DisplayAttribute");
+        internal EquatableSet<AttributeDescriptor> ValidationAttributes { get; set; } = EquatableSet<AttributeDescriptor>.Empty;
+        internal EquatableSet<PropertyDescriptor> NestedProps { get; set; } = EquatableSet<PropertyDescriptor>.Empty;
 
-			var displayAttribute = dispAttrs.Length > 0 ? dispAttrs[0] : null;
+        internal bool PrivateSetter { get; set; }
 
-			pd.Label = "" + displayAttribute?.NamedArguments.SingleOrDefault(e => e.Key == "Name").Value.Value;
-			pd.Description = "" + displayAttribute?.NamedArguments.SingleOrDefault(e => e.Key == "Description").Value.Value;
+        public bool HasValidator { get; set; }
+        public string? ValidatorName { get; set; }
 
-			var objectProbIsNullable = f.Type.NullableAnnotation == NullableAnnotation.Annotated;
+        internal bool NeedsValidation => HasValidator || ValidationAttributes.Count > 0;
 
-			List<PropertyDescriptor> nestedProps = new();
+        public PropertyDescriptor WithValidator(string validatorName) =>
+            this with { HasValidator = true, ValidatorName = validatorName };
 
-			foreach (var nattr in nestedAttrs)
-			{
-				var npd = new PropertyDescriptor();
+        private static bool IsNullableType(ITypeSymbol type)
+        {
+            return type.NullableAnnotation == NullableAnnotation.Annotated
+                || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+        }
 
-				//add this as nested property of its base one !
+        private static (string? Label, string? Description) ExtractDisplayMetadata(ISymbol symbol)
+        {
+            var displayAttrs = symbol.GetAttribute("System.ComponentModel.DataAnnotations.DisplayAttribute");
+            if (displayAttrs.Length == 0)
+                return (null, null);
 
-				var subProp = f.Type.GetPathProperty(nattr.Path);
+            string? label = null;
+            string? description = null;
+            foreach (var arg in displayAttrs[0].NamedArguments)
+            {
+                if (arg.Key == "Name")
+                    label = arg.Value.Value?.ToString();
+                else if (arg.Key == "Description")
+                    description = arg.Value.Value?.ToString();
+            }
 
-				if (subProp == null)//we already reported this diagnostic
-					continue;
-				var subPropType = subProp.Type;
+            return (label, description);
+        }
 
-				if (objectProbIsNullable)
-					npd.HasNullableBaseProperty = true;
+        private static string ComputeFieldNameRValue(
+            string fieldNameBase,
+            string? fieldNamePath,
+            ITypeSymbol baseObjectType,
+            bool hasNullableBaseProperty)
+        {
+            if (string.IsNullOrEmpty(fieldNamePath))
+                return fieldNameBase;
 
-				npd.BasePropertyName = PropertyName;
-				npd.FieldNameBase = f.Name;
-				npd.BaseObjectTypeName = pd.TypeName;
-				npd.FieldNamePath = nattr.Path;
-				npd.FieldNameLValue = npd.FieldNameBase + "." + npd.FieldNamePath;
-				npd.FieldNameRValue = computeFieldNameRValue(npd, f.Type);
+            var rightPath = baseObjectType.GetPathPropertyRightPath(fieldNamePath!);
+            return hasNullableBaseProperty
+                ? $"{fieldNameBase}?.{rightPath}"
+                : $"{fieldNameBase}.{rightPath}";
+        }
 
-				npd.PropertyName = nattr.PropertyName;
+        public static string GetPropertyTypeWithNullity(ITypeSymbol type)
+        {
+            if (type.IsReferenceType)
+                return type.WithNullableAnnotation(NullableAnnotation.Annotated).ToDisplayString();
 
-				npd.PrivateSetter = notifyPropertyAttr.PrivateSetter;
+            if (type.IsValueType
+                && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T
+                && type.NullableAnnotation != NullableAnnotation.Annotated)
+            {
+                return type.ToDisplayString() + "?";
+            }
 
-				
-
-				npd.TypeName = subPropType.ToDisplayString();
-
-				if (objectProbIsNullable)
-					npd.TypeNameWithNullity = propertyTypeWithNullity(subPropType);
-				else
-					npd.TypeNameWithNullity = npd.TypeName;
-
-				npd.PropertiesDependentOn = nattr.DependsOn.ToEquatableSet();
-
-				npd.AlsoNotifyProperties = nattr.AlsoNotify.ToEquatableSet();
-
-				npd.ValidationAttributes = subProp.GetValidationAttributes().Select(e => AttributeDescriptor.Create(e)).ToEquatableSet();
-
-				var dispAttrsNested = subProp.GetAttribute("System.ComponentModel.DataAnnotations.DisplayAttribute");
-
-				var nDisplayAttribute = dispAttrsNested.Length > 0 ? dispAttrsNested[0] : null;
-
-				npd.Label = "" + nDisplayAttribute?.NamedArguments.SingleOrDefault(e => e.Key == "Name").Value.Value;
-				npd.Description = "" + nDisplayAttribute?.NamedArguments.SingleOrDefault(e => e.Key == "Description").Value.Value;
-
-				npd.NestedProps = new PropertyDescriptor[0].ToEquatableSet();
-
-				nestedProps.Add(npd);
-			}
-
-			pd.NestedProps = nestedProps.ToEquatableSet();
-
-			return pd;
-		}
-		public string PropertyName { private set; get; }
-		public string TypeName { private set; get; }
-		public bool IsNullable { private set; get; } = false;
-		public string TypeNameWithNullity { private set; get; }
-
-		//nested property related attributes
-
-		//If this is a nested property, this is the base property name
-		public string? BasePropertyName { private set; get; } = null;
-		public string? BaseObjectTypeName { private set; get; } = null;
-		public bool HasNullableBaseProperty { private set; get; } = false;
-
-		public string FieldNameBase { private set; get; }
-		public string? FieldNamePath { private set; get; } = null;
-
-		public string FieldNameLValue { private set; get; }
-
-		public string FieldNameRValue { private set; get; }
-
-
-		private static string computeFieldNameRValue(PropertyDescriptor pd, ITypeSymbol baseObjectType)
-		{
-			if (string.IsNullOrEmpty(pd.FieldNamePath))
-				return pd.FieldNameBase;
-
-			string fieldNamePathRValue = pd.FieldNamePath;
-
-			if (pd.BaseObjectTypeName != null)
-				fieldNamePathRValue = baseObjectType.GetPathPropertyRightPath(pd.FieldNamePath);
-
-			if (pd.HasNullableBaseProperty)
-				return pd.FieldNameBase + "?." + fieldNamePathRValue;
-			else
-				return pd.FieldNameBase + "." + fieldNamePathRValue;
-		}
-
-		public static string propertyTypeWithNullity(ITypeSymbol type)
-		{
-			if (type.IsReferenceType)
-			{
-				var newType = type.WithNullableAnnotation(NullableAnnotation.Annotated);
-				return newType.ToDisplayString();
-			}
-			else if (type.IsValueType &&
-				type.SpecialType != SpecialType.System_Nullable_T
-				&& type.NullableAnnotation != NullableAnnotation.Annotated)
-				return type.ToDisplayString() + "?";
-			else//already is nullable
-				return type.ToDisplayString();
-
-		}
-
-
-		public EquatableSet<string> PropertiesDependentOn;
-
-		public EquatableSet<string> AlsoNotifyProperties;
-
-		public string? Label { private set; get; }
-		public string? Description { private set; get; }
-
-		internal EquatableSet<AttributeDescriptor> ValidationAttributes { private set; get; }
-
-		internal EquatableSet<PropertyDescriptor> NestedProps { private set; get; }
-
-		internal bool PrivateSetter { private set; get; } = false;
-
-		public bool HasValidator = false;
-		public string? ValidatorName = null;
-
-		internal bool NeedsValidation => HasValidator || ValidationAttributes.Count > 0;
-	}
+            return type.ToDisplayString();
+        }
+    }
 }

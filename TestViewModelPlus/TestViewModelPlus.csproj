@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ViewModelPlus" Version="1.1.87" OutputItemType="analyzer" ReferenceOutputAssembly="false" />
+    <PackageReference Include="ViewModelPlus" Version="1.1.89" OutputItemType="analyzer" ReferenceOutputAssembly="false" />
     <PackageReference Include="ViewModelPlus.Annotations" Version="1.0.10" />
   </ItemGroup>
 

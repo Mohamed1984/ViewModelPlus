@@ -9,7 +9,7 @@
 		<!--<PreserveCompilationContext>true</PreserveCompilationContext>
 		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>-->
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-		<PackageVersion>1.1.88</PackageVersion>
+		<PackageVersion>1.1.89</PackageVersion>
 		<IncludeBuildOutput>false</IncludeBuildOutput>
 		<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
 		<CompilerGeneratedFilesOutputPath>.</CompilerGeneratedFilesOutputPath>
@@ -18,6 +18,12 @@
 		<PackageTags>mvvm;viewmodel;source-generator;roslyn;inotifypropertychanged;maui;wpf;winui;avalonia</PackageTags>
 		
 	</PropertyGroup>
+
+	<ItemGroup>
+	  <Compile Remove="ViewModelPlus_ModifiedFiles\**" />
+	  <EmbeddedResource Remove="ViewModelPlus_ModifiedFiles\**" />
+	  <None Remove="ViewModelPlus_ModifiedFiles\**" />
+	</ItemGroup>
 
 	<ItemGroup>
 	  <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" PrivateAssets="all" />

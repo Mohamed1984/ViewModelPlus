@@ -1,36 +1,69 @@
-﻿using Microsoft.CodeAnalysis;
-using System;
+﻿using System;
 using System.Collections.Generic;
-using System.Text;
+using Microsoft.CodeAnalysis;
 
 namespace ViewModelPlus
 {
-	internal class DiagnosticCollector
-	{
-		public List<Diagnostic> Diagnostics { private set; get; } = new();
+    internal sealed class DiagnosticCollector
+    {
+        private readonly List<Diagnostic> _diagnostics = new();
+        private Location? _currentLocation;
 
-		public void Add(Diagnostic diagnostic)
-		{
-			Diagnostics.Add(diagnostic);
-		}
+        public IReadOnlyList<Diagnostic> Diagnostics => _diagnostics;
 
-		public void Add(Location loc, DiagnosticDescriptor descriptor)
-		{
-			var diag = Diagnostic.Create(descriptor, loc);
-			Diagnostics.Add(diag);
-		}
+        public void Add(Diagnostic diagnostic)
+        {
+            if (diagnostic is null)
+                throw new ArgumentNullException(nameof(diagnostic));
 
-		public void SetCurrentLocation(Location? loc)
-		{
-			_currentLocation = loc;
-		}
-		public void Add(DiagnosticDescriptor descriptor)
-		{
-			var diag = Diagnostic.Create(descriptor, _currentLocation ?? Location.None);
-			Diagnostics.Add(diag);
-		}
+            _diagnostics.Add(diagnostic);
+        }
 
+        public void Add(Location? location, DiagnosticDescriptor descriptor, params object?[]? messageArgs)
+        {
+            if (descriptor is null)
+                throw new ArgumentNullException(nameof(descriptor));
 
-		private Location? _currentLocation = null;
-	}
+            _diagnostics.Add(Diagnostic.Create(descriptor, location ?? Location.None, messageArgs));
+        }
+
+        public void Add(DiagnosticDescriptor descriptor, params object?[]? messageArgs)
+        {
+            Add(_currentLocation, descriptor, messageArgs);
+        }
+
+        public void SetCurrentLocation(Location? location)
+        {
+            _currentLocation = location;
+        }
+
+        public IDisposable PushLocation(Location? location)
+        {
+            var previous = _currentLocation;
+            _currentLocation = location;
+            return new LocationScope(this, previous);
+        }
+
+        private sealed class LocationScope : IDisposable
+        {
+            private readonly DiagnosticCollector _collector;
+            private readonly Location? _previous;
+            private bool _disposed;
+
+            public LocationScope(DiagnosticCollector collector, Location? previous)
+            {
+                _collector = collector;
+                _previous = previous;
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                    return;
+
+                _collector._currentLocation = _previous;
+                _disposed = true;
+            }
+        }
+    }
 }

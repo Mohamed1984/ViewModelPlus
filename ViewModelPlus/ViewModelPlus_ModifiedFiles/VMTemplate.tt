@@ -1,0 +1,481 @@
+<#@ template language="C#" visibility="internal" linePragmas="false" #>
+<#@ assembly name="System.Core" #>
+<#@ import namespace="System.Linq" #>
+<#@ import namespace="System.Text" #>
+<#@ import namespace="System.Collections.Generic" #>
+<#@ import namespace="Microsoft.CodeAnalysis" #>
+<#@ import namespace="Microsoft.CodeAnalysis.CSharp" #>
+
+#nullable enable
+
+<#foreach(var n in namespaces){#>
+using <#=n#>;
+<#}#>
+
+<#if(!string.IsNullOrEmpty(NamespaceName)){#>
+namespace <#=NamespaceName#>
+{
+<#}#>
+	public partial class <#=RefViewModelClass#>:INotifyPropertyChanged
+	{ 
+		<#
+		foreach(var prop in PropertyDescriptors)
+		{
+		#>
+
+		partial void OnGet<#=prop.PropertyName#>();
+
+		public <#=prop.TypeNameWithNullity#> <#=prop.PropertyName#>
+		{
+
+		<#if(prop.PrivateSetter==true){#>private <#}#>set
+			{
+				if(value==<#=prop.FieldNameRValue#>)
+					return;
+				On<#=prop.PropertyName#>Changing(value,<#=prop.FieldNameRValue#>);
+				On<#=prop.PropertyName#>Changing(value);
+				var oldValue=<#=prop.FieldNameRValue#>;
+
+				<#if(prop.HasNullableBaseProperty){#>
+
+				if(<#=prop.FieldNameBase#>!=null)
+					<#}#><#=prop.FieldNameLValue#> =value <#if(prop.HasNullableBaseProperty && prop.IsNullable==false){#> ?? throw new ValidationException("Value cannot be null")<#}#>;
+				
+				OnPropertyChanged(nameof(<#=prop.PropertyName#>));
+
+				<#foreach(var propName in depManager.GetPropertiesDependentOn(prop.PropertyName))
+				{#>
+				OnPropertyChanged(nameof(<#=propName#>)); 
+				<#}#>
+
+				<#if(Options.Validate){#>
+				<#if(prop.NeedsValidation){#>
+				Trigger<#=prop.PropertyName#>Validation();
+				<#}#>
+
+				<#foreach(var nestedProp in prop.NestedProps)
+				{
+					if(nestedProp.NeedsValidation==false)
+						continue;#>
+				Trigger<#=nestedProp.PropertyName#>Validation();
+				<#}#>
+
+				TriggerModelValidation();
+			<#}#>
+				On<#=prop.PropertyName#>Changed(value,oldValue);
+				On<#=prop.PropertyName#>Changed(value);
+			}
+
+			get
+			{
+				<#if(prop.BasePropertyName!=null){#>
+
+				OnGet<#=prop.BasePropertyName#>();
+				<#}#>
+
+				OnGet<#=prop.PropertyName#>();
+				return <#=prop.FieldNameRValue#>;
+			}
+		}
+		
+		partial void On<#=prop.PropertyName#>Changing(<#=prop.TypeNameWithNullity#> newValue,<#=prop.TypeNameWithNullity#> oldValue);
+		partial void On<#=prop.PropertyName#>Changing(<#=prop.TypeNameWithNullity#> newValue);
+		
+		partial void On<#=prop.PropertyName#>Changed(<#=prop.TypeNameWithNullity#> newValue,<#=prop.TypeNameWithNullity#> oldValue);
+		partial void On<#=prop.PropertyName#>Changed(<#=prop.TypeNameWithNullity#> newValue);
+		
+		<#if(Options.GeneratePropertyLabels)
+		{
+			var label=prop.Label;
+			if(label!=null)
+			{#>
+
+		public readonly string <#=prop.PropertyName#>Label="<#=prop.Label#>";
+
+		<#	}
+		}#>
+
+		<#if(Options.GeneratePropertyDescriptions)
+		{
+			var desc=prop.Description;
+			if(desc!=null)
+			{#>
+
+		public readonly string <#=prop.PropertyName#>Description="<#=prop.Description#>";
+
+			<#}
+		}#>
+
+		<#if(Options.Validate && prop.NeedsValidation){#>
+		public bool Trigger<#=prop.PropertyName#>Validation()
+		{
+			var oldIsValid = ___<#=prop.PropertyName#>IsValid;
+			var newIsValid = __<#=RefViewModelClass#>__<#=prop.PropertyName#>__validate();
+
+			___<#=prop.PropertyName#>IsValid = newIsValid;
+
+			if(___<#=prop.PropertyName#>IsValid != oldIsValid)
+			{
+				OnPropertyChanged(nameof(<#=prop.PropertyName#>IsValid));
+
+				<#foreach(var propName in depManager.GetPropertiesDependentOn(prop.PropertyName+"IsValid"))
+				{#>
+				OnPropertyChanged(nameof(<#=propName#>));
+
+				<#}#>
+
+			}
+			return newIsValid;
+		}
+		
+		private bool __<#=RefViewModelClass#>__<#=prop.PropertyName#>__validate()
+		{
+			bool valid=true;
+			<#=prop.PropertyName#>ValidationError=null;
+			//attribute validators
+
+			<#int j=0;
+			foreach(var vattr in prop.ValidationAttributes)
+			{#>
+
+			<#=vattr.ClassName#> attr<#=j#>=new <#=vattr.ClassName#>(<#
+					int m=0;
+					foreach(var argName in vattr.ConstructorArguments)
+					{
+						#><#=argName#><#
+						if(m++<vattr.ConstructorArguments.Count-1)
+							#>,<#
+					}
+					#>);<#
+				foreach(var attrProp in vattr.Properties)
+				{#>
+
+			attr<#=j#>.<#=attrProp.Name#>=<#=attrProp.Value#>;
+				<#}
+				#>
+
+			if(valid==true && attr<#=j#>.IsValid(<#=prop.FieldNameRValue#>)==false)
+			{
+				valid=false;
+				var errorMessage = attr<#=j#>.FormatErrorMessage(""+<#=prop.FieldNameRValue#>);
+
+				<#=prop.PropertyName#>ValidationError=errorMessage;
+				
+			}
+				<#j++;
+			}
+			//only use custom validator if attribute validation is ok
+			if(prop.HasValidator)
+			{
+				#>
+
+			if(valid==true && <#=prop.ValidatorName#>(<#=prop.FieldNameRValue#>)==false)
+				valid=false;
+			<#}#>
+
+			return valid;
+		}
+
+		private bool? ___<#=prop.PropertyName#>IsValid=null;
+		public bool <#=prop.PropertyName#>IsValid
+		{
+			get
+			{
+				if(___<#=prop.PropertyName#>IsValid==null)
+				
+				<#if(Options.EmptyFormInitialValidationState){#>
+					return true;
+				<#}else{#>
+				___<#=prop.PropertyName#>IsValid=__<#=RefViewModelClass#>__<#=prop.PropertyName#>__validate();
+				<#}#>
+				
+				return (bool)___<#=prop.PropertyName#>IsValid;
+			}
+		}
+
+		private string? __<#=prop.PropertyName#>ValidationError=null;
+		public string? <#=prop.PropertyName#>ValidationError
+		{
+			set
+			{
+				if(value==__<#=prop.PropertyName#>ValidationError)
+					return;
+				__<#=prop.PropertyName#>ValidationError=value;
+				OnPropertyChanged(nameof(<#=prop.PropertyName#>ValidationError));
+			}
+			get=>__<#=prop.PropertyName#>ValidationError;
+		}
+		<#}
+		}
+		if(Options.Validate){#>
+
+		private bool __model__validate()
+		{
+			//do model validation
+			bool modelIsValid=true <#
+			var vprops=PropertyDescriptors.ToArray();
+			
+			for(int n=0;n<vprops.Length;n++)
+			{
+				var vprop=vprops[n];
+				if(vprop.NeedsValidation==false)
+					continue;
+				#>&& (___<#=vprop.PropertyName#>IsValid ?? __<#=RefViewModelClass#>__<#=vprop.PropertyName#>__validate())    <#
+			}#>;
+
+			<#
+			if(modelValidatorName!=null)
+			{
+				
+			#>if(modelIsValid)
+				modelIsValid= <#=modelValidatorName#> (); <#
+			}
+	#>
+				
+			return modelIsValid;
+		}
+
+		private bool? __model__isValid=<#if(Options.EmptyFormInitialValidationState){#> false <#}else{#>null<#}#>;
+
+		public bool TriggerModelValidation()
+		{
+			var oldIsValid = __model__isValid;
+
+			var newIsValid = __model__validate();
+			__model__isValid= newIsValid;
+
+			if(oldIsValid != newIsValid)
+			{
+				OnPropertyChanged(nameof(IsValid));
+				<#foreach(var propName in depManager.GetPropertiesDependentOn("IsValid"))
+				{#>
+
+				OnPropertyChanged(nameof(<#=propName#>));
+				<#}#>
+
+				IsValidChanged?.Invoke(this);
+			}
+			return newIsValid;
+		}
+
+		public event Action<<#=RefViewModelClass#>>? IsValidChanged;
+
+		public bool IsValid
+		{
+			get
+			{
+				if(__model__isValid==null)
+					__model__isValid=__model__validate();
+				return (bool)__model__isValid;
+			}
+		}
+		<#}#>
+
+		//async tasks
+		<#
+		foreach(var t in AsyncTaskDescriptors)
+		{
+		#>
+
+		private int __<#=t.ModifiedMethodName#>RunningCount = 0;
+
+		public async Task<#if(t.PureReturnTypeName!=null){#><<#=t.PureReturnTypeName#>><#}#> <#=t.ModifiedMethodName#>(<#=t.ParameterListDeclaration#>)
+		{
+			if (global::System.Threading.Interlocked.Increment(ref __<#=t.ModifiedMethodName#>RunningCount) == 1)
+			{
+<#if(HasErrorMessageProperty){#>
+				if (__asyncTaskExceptionMessage != null)
+					AsyncTaskExceptionMessage = null;
+<#}#>
+				<#=t.ModifiedMethodName#>IsRunning = true;
+			}
+<#if(HasErrorMessageProperty){#>
+
+			string? __pendingError = null;
+<#}#>
+<#if(t.PureReturnTypeName!=null && ExceptionHandlers.Count > 0){#>
+			<#=t.PureReturnTypeName#> __result = default!;
+<#}#>
+
+			try
+			{
+<#if(t.PureReturnTypeName!=null){#>
+<#if(ExceptionHandlers.Count == 0){#>
+				return await <#=t.OriginalMethodName#>(<#=t.ParameterList#>);
+<#}else{#>
+				__result = await <#=t.OriginalMethodName#>(<#=t.ParameterList#>);
+<#}#>
+<#}else{#>
+				await <#=t.OriginalMethodName#>(<#=t.ParameterList#>);
+<#}#>
+			}
+<#foreach(var h in ExceptionHandlers){#>
+			catch (<#=h.ExceptionTypeFullName#> __ex)
+			{
+<#if(h.HasOutMessage){#>
+				<#=h.InvocationPrefix#>HandleException(__ex, out string __msg);
+				if (!string.IsNullOrEmpty(__msg))
+					__pendingError = __msg;
+<#}else{#>
+				<#=h.InvocationPrefix#>HandleException(__ex);
+<#}#>
+			}
+<#}#>
+			finally
+			{
+				if (global::System.Threading.Interlocked.Decrement(ref __<#=t.ModifiedMethodName#>RunningCount) == 0)
+					<#=t.ModifiedMethodName#>IsRunning = false;
+			}
+<#if(HasErrorMessageProperty){#>
+
+			if (__pendingError != null)
+				AsyncTaskExceptionMessage = __pendingError;
+<#}#>
+<#if(t.PureReturnTypeName!=null && ExceptionHandlers.Count > 0){#>
+
+			return __result;
+<#}#>
+		}
+
+		private bool __<#=t.ModifiedMethodName#>IsRunning = false;
+
+		public bool <#=t.ModifiedMethodName#>IsRunning
+		{
+			private set
+			{
+				if(__<#=t.ModifiedMethodName#>IsRunning==value)
+					return;
+				__<#=t.ModifiedMethodName#>IsRunning=value;
+				OnPropertyChanged(nameof(<#=t.ModifiedMethodName#>IsRunning));
+
+				<#
+				foreach(var propName in depManager.GetPropertiesDependentOn(t.ModifiedMethodName+"IsRunning"))
+				{
+				#>
+
+				OnPropertyChanged(nameof(<#=propName#>));
+				<#}#>
+
+				<#
+				if(Options.GenerateUnifiedBusyFlag)
+				{
+				#>
+
+				IsBusy=
+				<#
+			var tlen=AsyncTaskDescriptors.Count;
+			if(tlen==0)
+			{
+			#>false<#
+			}
+			else
+			{
+				int k=0;
+				foreach(var ts in AsyncTaskDescriptors)
+				{
+				#><#=ts.ModifiedMethodName#>IsRunning<#
+				if(k<tlen-1){
+				#> || <#
+				}
+				k++;
+				}
+			}
+		#>;
+				<#}#>
+
+			}
+			get=>__<#=t.ModifiedMethodName#>IsRunning;
+		}
+
+		<#
+		}#>
+
+
+		<#
+		if(Options.GenerateUnifiedBusyFlag)
+		{
+		#>
+
+		private bool __model_is_busy = false;
+		public bool IsBusy
+		{
+			private set
+			{
+				if(__model_is_busy==value)
+					return;
+				__model_is_busy=value;
+				OnPropertyChanged(nameof(IsBusy));
+
+				<#
+				foreach(var propName in depManager.GetPropertiesDependentOn("IsBusy"))
+				{
+				#>
+
+				OnPropertyChanged(nameof(<#=propName#>));
+				<#}#>
+
+			}
+			get=>__model_is_busy;
+		}
+
+		<#}#>
+
+		<#
+		if(HasErrorMessageProperty)
+		{
+		#>
+
+		private string? __asyncTaskExceptionMessage;
+		public string? AsyncTaskExceptionMessage
+		{
+			set
+			{
+				if (__asyncTaskExceptionMessage == value)
+					return;
+				var wasError = !string.IsNullOrEmpty(__asyncTaskExceptionMessage);
+				var isError = !string.IsNullOrEmpty(value);
+				__asyncTaskExceptionMessage = value;
+				OnPropertyChanged(nameof(AsyncTaskExceptionMessage));
+
+				<#
+				foreach(var propName in depManager.GetPropertiesDependentOn("AsyncTaskExceptionMessage"))
+				{
+				#>
+				OnPropertyChanged(nameof(<#=propName#>));
+				<#}#>
+
+				if (wasError != isError)
+				{
+					OnPropertyChanged(nameof(AsyncTaskErrorExists));
+
+					<#
+					foreach(var propName in depManager.GetPropertiesDependentOn("AsyncTaskErrorExists"))
+					{
+					#>
+					OnPropertyChanged(nameof(<#=propName#>));
+					<#}#>
+				}
+			}
+			get=>__asyncTaskExceptionMessage;
+		}
+
+		public bool AsyncTaskErrorExists
+		{
+			get => !string.IsNullOrEmpty(__asyncTaskExceptionMessage);
+			set
+			{
+				if (!value)
+					AsyncTaskExceptionMessage = null;
+			}
+		}
+		<#}#>
+
+        public void OnPropertyChanged(string propName)
+		{
+			PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(propName));
+		}
+		public event PropertyChangedEventHandler? PropertyChanged;
+	}
+<#if(!string.IsNullOrEmpty(NamespaceName)){#>
+}
+<#}#>

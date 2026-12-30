@@ -1,22 +1,15 @@
-﻿using Microsoft.CodeAnalysis;
-using System;
-using System.Collections.Generic;
-using System.Text;
-
-
-
-namespace ViewModelPlus
+﻿namespace ViewModelPlus
 {
-	internal sealed record AsyncTaskDescriptor
-	{
-		public string? PureReturnTypeName { set; get; }
+    internal sealed record AsyncTaskDescriptor
+    {
+        public string? PureReturnTypeName { get; set; }
 
-		public string OriginalMethodName { set; get; }
+        public string OriginalMethodName { get; set; } = "";
 
-		public string ModifiedMethodName { set; get; }
+        public string ModifiedMethodName { get; set; } = "";
 
-		public string ParameterListDeclaration { set; get; }
+        public string ParameterListDeclaration { get; set; } = "";
 
-		public string ParameterList { set; get; }
-	}
+        public string ParameterList { get; set; } = "";
+    }
 }

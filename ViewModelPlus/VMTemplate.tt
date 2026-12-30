@@ -12,8 +12,10 @@
 using <#=n#>;
 <#}#>
 
+<#if(!string.IsNullOrEmpty(NamespaceName)){#>
 namespace <#=NamespaceName#>
 {
+<#}#>
 	public partial class <#=RefViewModelClass#>:INotifyPropertyChanged
 	{ 
 		<#
@@ -273,96 +275,73 @@ namespace <#=NamespaceName#>
 		<#
 		foreach(var t in AsyncTaskDescriptors)
 		{
-			if(t.PureReturnTypeName!=null)
-			{
-			#>
+		#>
 
-		public async Task<<#=t.PureReturnTypeName#>> <#=t.ModifiedMethodName#>(<#=t.ParameterListDeclaration#>)
+		private int __<#=t.ModifiedMethodName#>RunningCount = 0;
+
+		public async Task<#if(t.PureReturnTypeName!=null){#><<#=t.PureReturnTypeName#>><#}#> <#=t.ModifiedMethodName#>(<#=t.ParameterListDeclaration#>)
 		{
-			<#if(Options.HandleAsyncTaskExceptions){#>
-			//a new run starts: clear errors of the previous run
-			if(__<#=t.ModifiedMethodName#>TaskExceptionMessage!=null)
-				<#=t.ModifiedMethodName#>TaskExceptionMessage=null;
-			<#if(Options.GenerateUnifiedAsyncTaskExceptionProperty){#>
-			if(__asyncTaskExceptionMessage!=null)
-				AsyncTaskExceptionMessage=null;
-			<#}}#>
-
-			<#=t.ModifiedMethodName#>IsRunning=true;
-
-			<#if(Options.HandleAsyncTaskExceptions){#>try
-			{<#}#>
-
-				var result= await <#=t.OriginalMethodName#>(<#=t.ParameterList#>);
-
-				<#=t.ModifiedMethodName#>IsRunning=false;
-
-				return result;
-				<#if(Options.HandleAsyncTaskExceptions){#>
-			}
-			catch(Exception ex)
+			if (global::System.Threading.Interlocked.Increment(ref __<#=t.ModifiedMethodName#>RunningCount) == 1)
 			{
-				<#=t.ModifiedMethodName#>TaskExceptionMessage=ex.Message;
-
-				<#if(Options.GenerateUnifiedAsyncTaskExceptionProperty){#>
-					AsyncTaskExceptionMessage=ex.Message;
-				<#}#>
-
-				<#=t.ModifiedMethodName#>IsRunning=false;
-				throw;
-
+<#if(HasErrorMessageProperty){#>
+				if (__asyncTaskExceptionMessage != null)
+					AsyncTaskExceptionMessage = null;
+<#}#>
+				<#=t.ModifiedMethodName#>IsRunning = true;
 			}
-			<#}#>
+<#if(HasErrorMessageProperty){#>
+
+			string? __pendingError = null;
+<#}#>
+<#if(t.PureReturnTypeName!=null && ExceptionHandlers.Count > 0){#>
+			<#=t.PureReturnTypeName#> __result = default!;
+<#}#>
+
+			try
+			{
+<#if(t.PureReturnTypeName!=null){#>
+<#if(ExceptionHandlers.Count == 0){#>
+				return await <#=t.OriginalMethodName#>(<#=t.ParameterList#>);
+<#}else{#>
+				__result = await <#=t.OriginalMethodName#>(<#=t.ParameterList#>);
+<#}#>
+<#}else{#>
+				await <#=t.OriginalMethodName#>(<#=t.ParameterList#>);
+<#}#>
+			}
+<#foreach(var h in ExceptionHandlers){#>
+			catch (<#=h.ExceptionTypeFullName#> __ex)
+			{
+<#if(h.HasOutMessage){#>
+				<#=h.InvocationPrefix#>HandleException(__ex, out string __msg);
+				if (!string.IsNullOrEmpty(__msg))
+					__pendingError = __msg;
+<#}else{#>
+				<#=h.InvocationPrefix#>HandleException(__ex);
+<#}#>
+			}
+<#}#>
+			finally
+			{
+				if (global::System.Threading.Interlocked.Decrement(ref __<#=t.ModifiedMethodName#>RunningCount) == 0)
+					<#=t.ModifiedMethodName#>IsRunning = false;
+			}
+<#if(HasErrorMessageProperty){#>
+
+			if (__pendingError != null)
+				AsyncTaskExceptionMessage = __pendingError;
+<#}#>
+<#if(t.PureReturnTypeName!=null && ExceptionHandlers.Count > 0){#>
+
+			return __result;
+<#}#>
 		}
-			<#
-			}
-			else
-			{
-			#>
 
-		public async Task <#=t.ModifiedMethodName#>(<#=t.ParameterListDeclaration#>)
-		{
-			<#if(Options.HandleAsyncTaskExceptions){#>
-			//a new run starts: clear errors of the previous run
-			if(__<#=t.ModifiedMethodName#>TaskExceptionMessage!=null)
-				<#=t.ModifiedMethodName#>TaskExceptionMessage=null;
-			<#if(Options.GenerateUnifiedAsyncTaskExceptionProperty){#>
-			if(__asyncTaskExceptionMessage!=null)
-				AsyncTaskExceptionMessage=null;
-			<#}}#>
-
-			<#=t.ModifiedMethodName#>IsRunning=true;
-
-			<#if(Options.HandleAsyncTaskExceptions){#>try
-			{<#}#>
-
-			await <#=t.OriginalMethodName#>(<#=t.ParameterList#>);
-			<#if(Options.HandleAsyncTaskExceptions){#>
-
-			}
-			catch(Exception ex)
-			{
-				<#=t.ModifiedMethodName#>TaskExceptionMessage=ex.Message;
-
-				<#if(Options.GenerateUnifiedAsyncTaskExceptionProperty){#>
-					AsyncTaskExceptionMessage=ex.Message;
-				<#}#>
-
-				<#=t.ModifiedMethodName#>IsRunning=false;
-				throw;
-			}<#}#>
-
-			<#=t.ModifiedMethodName#>IsRunning=false;
-		}
-			<#
-			}
-			#>
-
-		private bool __<#=t.ModifiedMethodName#>IsRunning=false;
+		private bool __<#=t.ModifiedMethodName#>IsRunning = false;
 
 		public bool <#=t.ModifiedMethodName#>IsRunning
 		{
-			set
+			private set
 			{
 				if(__<#=t.ModifiedMethodName#>IsRunning==value)
 					return;
@@ -384,7 +363,7 @@ namespace <#=NamespaceName#>
 
 				IsBusy=
 				<#
-			var tlen=AsyncTaskDescriptors.Count();
+			var tlen=AsyncTaskDescriptors.Count;
 			if(tlen==0)
 			{
 			#>false<#
@@ -405,7 +384,7 @@ namespace <#=NamespaceName#>
 				<#}#>
 
 			}
-			get=>__<#=t.ModifiedMethodName#>IsRunning;  
+			get=>__<#=t.ModifiedMethodName#>IsRunning;
 		}
 
 		<#
@@ -417,10 +396,10 @@ namespace <#=NamespaceName#>
 		{
 		#>
 
-		private bool __model_is_busy=false;
+		private bool __model_is_busy = false;
 		public bool IsBusy
 		{
-			set
+			private set
 			{
 				if(__model_is_busy==value)
 					return;
@@ -442,34 +421,7 @@ namespace <#=NamespaceName#>
 		<#}#>
 
 		<#
-		if(Options.HandleAsyncTaskExceptions)
-		{
-			foreach(var t in AsyncTaskDescriptors)
-			{
-		#>
-
-		private string? __<#=t.ModifiedMethodName#>TaskExceptionMessage;
-		public string? <#=t.ModifiedMethodName#>TaskExceptionMessage
-		{
-			set
-			{
-				__<#=t.ModifiedMethodName#>TaskExceptionMessage=value;
-				OnPropertyChanged("<#=t.ModifiedMethodName#>TaskExceptionMessage");
-
-				<#
-				foreach(var propName in depManager.GetPropertiesDependentOn(t.ModifiedMethodName+"Exception"))
-				{
-				#>
-				OnPropertyChanged(nameof(<#=propName#>));
-				<#}#>
-
-			}
-			get=>__<#=t.ModifiedMethodName#>TaskExceptionMessage;
-		}
-		<#}}#>
-
-		<#
-		if(Options.HandleAsyncTaskExceptions && Options.GenerateUnifiedAsyncTaskExceptionProperty)
+		if(HasErrorMessageProperty)
 		{
 		#>
 
@@ -478,8 +430,12 @@ namespace <#=NamespaceName#>
 		{
 			set
 			{
-				__asyncTaskExceptionMessage=value;
-				OnPropertyChanged("AsyncTaskExceptionMessage");
+				if (__asyncTaskExceptionMessage == value)
+					return;
+				var wasError = !string.IsNullOrEmpty(__asyncTaskExceptionMessage);
+				var isError = !string.IsNullOrEmpty(value);
+				__asyncTaskExceptionMessage = value;
+				OnPropertyChanged(nameof(AsyncTaskExceptionMessage));
 
 				<#
 				foreach(var propName in depManager.GetPropertiesDependentOn("AsyncTaskExceptionMessage"))
@@ -487,30 +443,39 @@ namespace <#=NamespaceName#>
 				#>
 				OnPropertyChanged(nameof(<#=propName#>));
 				<#}#>
-				OnPropertyChanged("AsyncTaskErrorExists");
 
+				if (wasError != isError)
+				{
+					OnPropertyChanged(nameof(AsyncTaskErrorExists));
+
+					<#
+					foreach(var propName in depManager.GetPropertiesDependentOn("AsyncTaskErrorExists"))
+					{
+					#>
+					OnPropertyChanged(nameof(<#=propName#>));
+					<#}#>
+				}
 			}
 			get=>__asyncTaskExceptionMessage;
 		}
 
 		public bool AsyncTaskErrorExists
 		{
-			get => AsyncTaskExceptionMessage != null;
+			get => !string.IsNullOrEmpty(__asyncTaskExceptionMessage);
 			set
 			{
-				if (value == false)
+				if (!value)
 					AsyncTaskExceptionMessage = null;
-
-				OnPropertyChanged("AsyncTaskErrorExists");
 			}
 		}
 		<#}#>
 
-        
         public void OnPropertyChanged(string propName)
 		{
 			PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(propName));
 		}
 		public event PropertyChangedEventHandler? PropertyChanged;
 	}
+<#if(!string.IsNullOrEmpty(NamespaceName)){#>
 }
+<#}#>

@@ -1,90 +1,74 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Collections.Immutable;
-using System.Text;
 
 namespace ViewModelPlus
 {
-	public class EquatableSet<T> : IEnumerable<T>, IEquatable<EquatableSet<T>>
-		where T : IEquatable<T>
-	{
-		private class Comparer : IEqualityComparer<T>
-		{
-			public bool Equals(T x, T y)
-			{
-				return x.Equals(y);
-			}
+    internal sealed class EquatableSet<T> : IReadOnlyCollection<T>, IEquatable<EquatableSet<T>>
+        where T : IEquatable<T>
+    {
+        public static EquatableSet<T> Empty { get; } = new(Array.Empty<T>());
 
-			public int GetHashCode(T obj)
-			{
-				return obj.GetHashCode();
-			}
-		}
+        private readonly HashSet<T> _data;
 
-		public EquatableSet(IEnumerable<T> list)
-		{
-			data = new HashSet<T>(list, new Comparer());
-		}
-		private HashSet<T> data;
+        public EquatableSet(IEnumerable<T>? items)
+        {
+            _data = items is null
+                ? new HashSet<T>(EqualityComparer<T>.Default)
+                : new HashSet<T>(items, EqualityComparer<T>.Default);
+        }
 
-		public bool Equals(EquatableSet<T> other)
-		{
-			if (data.Count != other.data.Count)
-				return false;
-			foreach (var e in other.data)
-				if (!data.Contains(e))
-					return false;
-			return true;
-		}
+        public int Count => _data.Count;
 
-		public override bool Equals(object obj)
-		{
-			if (obj is EquatableSet<T> other)
-				return Equals(other);
-			else
-				return false;
-		}
+        public bool Contains(T item) => _data.Contains(item);
 
-		public static bool operator ==(EquatableSet<T> first, EquatableSet<T> second)
-		{
-			return first.Equals(second);
-		}
+        public bool Equals(EquatableSet<T>? other)
+        {
+            if (ReferenceEquals(this, other))
+                return true;
 
-		public static bool operator !=(EquatableSet<T> first, EquatableSet<T> second)
-		{
-			return !first.Equals(second);
-		}
+            if (other is null || _data.Count != other._data.Count)
+                return false;
 
-		public override int GetHashCode()
-		{
-			long code = 0;
-			foreach (var e in data)
-			{
-				code = code * 0xA5555529 + e.GetHashCode();
-			}
-			return code.GetHashCode();
-		}
+            return _data.SetEquals(other._data);
+        }
 
-		public IEnumerator<T> GetEnumerator()
-		{
-			return data.GetEnumerator();
-		}
+        public override bool Equals(object? obj) => obj is EquatableSet<T> other && Equals(other);
 
-		System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
-		{
-			return GetEnumerator();
-		}
+        public static bool operator ==(EquatableSet<T>? first, EquatableSet<T>? second) =>
+            ReferenceEquals(first, second) || (first is not null && first.Equals(second));
 
-		public int Count => data.Count;
-	}
+        public static bool operator !=(EquatableSet<T>? first, EquatableSet<T>? second) => !(first == second);
 
-	internal static class EquatableSetExtensions
-	{
-		public static EquatableSet<T> ToEquatableSet<T>(this IEnumerable<T> list)
-			where T : IEquatable<T>
-		{
-			return new EquatableSet<T>(list);
-		}
-	}
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = _data.Count;
+                var comparer = EqualityComparer<T>.Default;
+                foreach (var item in _data)
+                {
+                    int itemHash = item is null ? 0 : comparer.GetHashCode(item);
+                    // Commutative accumulation keeps the hash order-independent without XOR cancellation.
+                    hash += (itemHash * 397) ^ (itemHash >> 16);
+                }
+                return hash;
+            }
+        }
+
+        public HashSet<T>.Enumerator GetEnumerator() => _data.GetEnumerator();
+
+        IEnumerator<T> IEnumerable<T>.GetEnumerator() => _data.GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => _data.GetEnumerator();
+    }
+
+    internal static class EquatableSetExtensions
+    {
+        public static EquatableSet<T> ToEquatableSet<T>(this IEnumerable<T>? items)
+            where T : IEquatable<T>
+        {
+            return items is null ? EquatableSet<T>.Empty : new EquatableSet<T>(items);
+        }
+    }
 }
