@@ -6,8 +6,8 @@
 	  <Nullable>enable</Nullable>
 	  <LangVersion>latest</LangVersion>
 	  <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-	  <PackageVersion>1.0.10</PackageVersion>
-	  <Description>Attributes for the ViewModelPlus source generator: notified properties, computed properties, notified tasks and validation for MVVM view models.</Description>
+	  <PackageVersion>1.0.11</PackageVersion>
+	  <Description>Attributes for the ViewModelPlus source generator: notified properties, computed properties, notified tasks, synchronous exception handling and validation for MVVM view models.</Description>
 	  <PackageTags>mvvm;viewmodel;source-generator;inotifypropertychanged;maui;wpf;winui;avalonia</PackageTags>
   </PropertyGroup>
 

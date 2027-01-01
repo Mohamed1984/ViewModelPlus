@@ -489,11 +489,13 @@ if(t.PureReturnTypeName!=null && ExceptionHandlers.Count > 0){
             this.Write("IsRunning;\r\n\t\t}\r\n\r\n\t\t");
 
 		}
-            this.Write("\r\n\r\n\t\t");
+			this.Write("\r\n\t\t// synchronous methods with exception handling\r\n");
+			this.Write(GetSynchronousWrappers());
+			this.Write("\r\n\t\t");
 
 		if(Options.GenerateUnifiedBusyFlag)
 		{
-		
+
             this.Write("\r\n\t\tprivate bool __model_is_busy = false;\r\n\t\tpublic bool IsBusy\r\n\t\t{\r\n\t\t\tprivate " +
                     "set\r\n\t\t\t{\r\n\t\t\t\tif(__model_is_busy==value)\r\n\t\t\t\t\treturn;\r\n\t\t\t\t__model_is_busy=val" +
                     "ue;\r\n\t\t\t\tOnPropertyChanged(nameof(IsBusy));\r\n\r\n\t\t\t\t");

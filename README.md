@@ -6,7 +6,7 @@
 
 ViewModelPlus is a Roslyn incremental source generator that writes view-model boilerplate for .NET UI apps. You annotate private fields and methods of a `partial` class; at compile time it generates bindable properties, change notifications, async-operation state and validation.
 
-Current versions: generator **1.1.88**, annotations **1.0.10**.
+Current versions: generator **1.1.90**, annotations **1.0.11**.
 
 ## Contents
 
@@ -40,6 +40,7 @@ Current versions: generator **1.1.88**, annotations **1.0.10**.
 - Computed properties that refresh when their inputs change.
 - View-model properties mapped straight onto a model object, so there is no copying between model and view model.
 - Async operations with running, busy and error state, called directly from the view.
+- Convention-based exception handling for asynchronous and synchronous actions, with optional bindable messages.
 - Two-level validation (each field, then the whole form) built on standard `System.ComponentModel.DataAnnotations` attributes.
 
 **Compatibility.**
@@ -71,8 +72,8 @@ Or in the project file:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="ViewModelPlus" Version="1.1.88" />
-  <PackageReference Include="ViewModelPlus.Annotations" Version="1.0.10" />
+  <PackageReference Include="ViewModelPlus" Version="1.1.90" />
+  <PackageReference Include="ViewModelPlus.Annotations" Version="1.0.11" />
 </ItemGroup>
 ```
 
@@ -230,7 +231,7 @@ public bool CanSave => !IsBusy;
 | Generated | Meaning |
 | --- | --- |
 | `Save()` | Call this from the view. It sets `SaveIsRunning`, awaits your method and resets the flag. |
-| `SaveIsRunning` | True while `Save` runs. |
+| `SaveIsRunning` | True while at least one call to `Save` runs. |
 | `IsBusy` | True while any notified task of the view model runs. |
 
 ```xml
@@ -257,7 +258,7 @@ private async void OnSaveClicked(object? sender, EventArgs e)
 | The action | A command property wrapping a method | The method itself, with `[NotifyTask]` |
 | "Can run now?" | Can-execute predicate, refreshed by hand | A `[DependsOn]` bool property bound to `IsEnabled`, refreshed automatically |
 | Running / busy state | Hand-written flags | `XIsRunning`, `IsBusy` |
-| Errors | try/catch in every command | Captured into bindable messages ([step 5](#step-5-errors-and-exception-mapping)) |
+| Errors | try/catch in every command | Conventional local or global `HandleException` overloads ([step 5](#step-5-errors-and-exception-mapping)) |
 | Parameters and results | Single untyped parameter | Any typed parameters and a typed return value |
 | Calling it | Through the command | `await vm.Save()` from an event handler, or from other view-model code |
 
@@ -265,64 +266,76 @@ Tasks compose with plain `await`: a task can call other generated task methods, 
 
 ### Step 5: Errors and exception mapping
 
-When a notified task throws, the generated wrapper copies the exception message into bindable properties, resets the running flags, and rethrows. When a task starts, the previous error is cleared, so the view always shows the outcome of the latest operation.
+A notified-task wrapper always uses `try/finally`, so `XIsRunning` and `IsBusy` reset even when the task fails or is cancelled. Without a matching exception handler, the exception continues to the caller as usual.
 
-| Generated | Meaning |
+To centralize exception handling, define a conventional `HandleException` method on the view model or in a `static` `ViewModelPlusGlobals` class in the same namespace:
+
+```csharp
+// Optional: catches and suppresses this exception without generating an error property.
+private void HandleException(OperationCanceledException ex)
+{
+    // log or ignore cancellation
+}
+
+// Publishes a friendly message and suppresses the exception.
+private void HandleException(Exception ex, out string message)
+{
+    message = ex switch
+    {
+        HttpRequestException => "Could not reach the server. Check your connection.",
+        ApiException api when api.StatusCode == 429 => "Too many attempts. Try again in a minute.",
+        _ => "The operation failed. Try again."
+    };
+}
+```
+
+Handlers must return `void` and accept either `TException ex` or `TException ex, out string message`, where `TException` derives from `System.Exception`. The `out` parameter must be non-nullable `string`.
+
+A global handler lets several view models share the policy:
+
+```csharp
+namespace StudentsApp.ViewModels;
+
+public static class ViewModelPlusGlobals
+{
+    public static void HandleException(Exception ex, out string message)
+    {
+        message = "The operation failed. Try again.";
+    }
+}
+```
+
+`ViewModelPlusGlobals` must be `public` or `internal`, `static`, and in the view model's exact namespace. Handlers on the view model override global handlers for the same exception type; handlers for other exception types are combined. Generated `catch` blocks are ordered from the most-derived exception type to the base type, so overloads behave like normal C# catch resolution. Define at most one handler per exception type in each class.
+
+When a handler catches an exception, the generated task completes normally. A handler with `out string` can publish the result through generated properties:
+
+| Generated when any resolved handler has `out string` | Meaning |
 | --- | --- |
-| `AsyncTaskExceptionMessage` | Error of the latest operation: set when any task fails, cleared when any task starts. Settable. |
-| `AsyncTaskErrorExists` | True while `AsyncTaskExceptionMessage` is set. Setting it to `false` clears the message. |
-| `SaveTaskExceptionMessage` | Error of the latest `Save` run: set when `Save` fails, cleared when `Save` starts again. Other tasks do not touch it. |
-
-Use `AsyncTaskExceptionMessage` for a page-level error bar. Use a task's own message to show an error next to a specific button that should stay visible while other tasks run.
+| `AsyncTaskExceptionMessage` | The latest non-empty handler message. Cleared when a new call starts while that task has no active calls. Settable. |
+| `AsyncTaskErrorExists` | True while `AsyncTaskExceptionMessage` has text. Setting it to `false` clears the message. |
 
 ```xml
 <Label Text="{Binding AsyncTaskExceptionMessage}" IsVisible="{Binding AsyncTaskErrorExists}"
        Style="{StaticResource ErrorText}" />
 ```
 
-**Map exceptions to messages users can read.** Raw exception messages are usually technical. Translate them inside the task, choosing one of two strategies:
+An empty `out` message or a void handler suppresses the exception without setting an error. The busy flags are reset before `AsyncTaskExceptionMessage` is updated, so a busy overlay can close before an error appears. For `Task<T>`, a handled exception returns `default!`; check the result or another state property before performing the success action. Exceptions not matched by any handler, or exceptions thrown by a handler itself, still propagate to the caller, so retain `try/catch` at `async void` boundaries.
+
+The same handlers can wrap synchronous methods with `[NotifyExceptions]`. Like `[NotifyTask]`, the attributed method is private and starts with a lowercase letter or `_`; the generator exposes a capitalized public wrapper. It preserves parameters, including `ref` and `out`, and the return type, but does not generate running or busy state:
 
 ```csharp
-// Strategy 1: translate and rethrow.
-// The wrapper records the friendly message, and the caller still learns that the call failed
-// (here, the page does not navigate away).
-[NotifyTask]
-private async Task<StudentDto> save()
+[NotifyExceptions]
+private bool parseStudentId(string value, out int id)
 {
-    try
-    {
-        var created = await _service.AddStudentAsync(_student);
-        Student = created;
-        return created;
-    }
-    catch (HttpRequestException)
-    {
-        throw new InvalidOperationException("Could not reach the server. Check your connection.");
-    }
+    id = int.Parse(value);
+    return id > 0;
 }
 
-// Strategy 2: handle and report.
-// The task completes normally; the view model shows the message and decides what happens next.
-[NotifyTask]
-private async Task resendCode()
-{
-    try
-    {
-        await _service.ResendCodeAsync(_student.Email);
-    }
-    catch (ApiException ex) when (ex.StatusCode == 429)
-    {
-        AsyncTaskExceptionMessage = "Too many attempts. Try again in a minute.";
-    }
-}
+if (ParseStudentId(input, out var id))
+    Student.Id = id;
 ```
 
-| Strategy | Use when | Note |
-| --- | --- | --- |
-| Translate and rethrow | The caller's next step depends on success (navigate, close a dialog). | Wrap the call in `try/catch`; the message is already shown. `XTaskExceptionMessage` is set. |
-| Handle and report | The view model drives what happens next, for example by changing a state property. | The call needs no `try/catch`. `XTaskExceptionMessage` is not set. |
-
-With either strategy, **catch at every call site that can still throw**, especially in `async void` event handlers, where an uncaught exception ends the app. A message set by hand inside a task (strategy 2) is cleared the same way as a captured one, when the next task starts.
+Here `parseStudentId` generates `ParseStudentId(string, out int)`. On a handled exception, a value-returning wrapper returns `default!` and `out` parameters are initialized with `default!`; a `void` wrapper simply completes. Use `[NotifyExceptions]` only for synchronous methods. For async methods and running-state notification, use `[NotifyTask]`.
 
 ### Step 6: Property validation
 
@@ -547,20 +560,20 @@ public partial class RegisterStudentViewModel
     [ModelValidator]
     private bool validateForm() => _acceptedTerms;
 
-    // Notified task with exception mapping
+    // Notified task; the generated wrapper calls HandleException on failure.
     [NotifyTask]
     private async Task<StudentDto> save()
     {
-        try
-        {
-            var created = await _service.AddStudentAsync(_student);
-            Student = created;
-            return created;
-        }
-        catch (HttpRequestException)
-        {
-            throw new InvalidOperationException("Could not reach the server. Check your connection.");
-        }
+        var created = await _service.AddStudentAsync(_student);
+        Student = created;
+        return created;
+    }
+
+    private void HandleException(Exception ex, out string message)
+    {
+        message = ex is HttpRequestException
+            ? "Could not reach the server. Check your connection."
+            : "Could not save the student. Try again.";
     }
 }
 ```
@@ -629,15 +642,9 @@ public partial class RegisterStudentPage : ContentPage
 
     private async void OnSaveClicked(object? sender, EventArgs e)
     {
-        try
-        {
-            await _vm.Save();
+        var created = await _vm.Save();
+        if (created is not null)
             await Shell.Current.GoToAsync("..");
-        }
-        catch (Exception)
-        {
-            // already shown through AsyncTaskExceptionMessage
-        }
     }
 }
 
@@ -751,7 +758,8 @@ All attributes live in the `ViewModelPlus` namespace.
 | `[DependsOn(...)]` | `[NotifyProperty]` field, or any property | Re-notify this property when the listed ones change. |
 | `[AlsoNotify(...)]` | `[NotifyProperty]` field | When this property changes, also notify the listed ones. |
 | `[NotifyNestedProperty(...)]` | `[NotifyProperty]` field of a class type | Generates a property mapped to a member of the field's object. Repeatable. |
-| `[NotifyTask]` | private async method | Generates a public wrapper with running, busy and error state. |
+| `[NotifyTask]` | private async method returning `Task` / `Task<T>` | Generates a public wrapper with running, busy and exception handling. |
+| `[NotifyExceptions]` | private synchronous method | Generates a public wrapper that applies `HandleException` without running or busy state. |
 | `[PropertyValidator("X")]` | method `bool m(T value)` | Custom rule for property X. |
 | `[ModelValidator]` | method `bool m()` | Form-level rule that must pass for `IsValid`. One per class. |
 
@@ -762,8 +770,8 @@ All attributes live in the `ViewModelPlus` namespace.
 | `Validate` | `true` | Generates validation members and runs validation in every setter. Set `false` for display-only view models. |
 | `EmptyFormInitialValidationState` | `false` | Create-form behavior: fields report valid until first edited, and `IsValid` starts `false`. |
 | `GenerateUnifiedBusyFlag` | `true` | Generates `IsBusy`. |
-| `HandleAsyncTaskExceptions` | `true` | Task wrappers record exception messages before rethrowing. Keep it on. |
-| `GenerateUnifiedAsyncTaskExceptionProperty` | `true` | Generates `AsyncTaskExceptionMessage` and `AsyncTaskErrorExists`. Needs `HandleAsyncTaskExceptions`. |
+| `HandleAsyncTaskExceptions` | `true` | Legacy compatibility option; exception handling is selected by `HandleException` methods. |
+| `GenerateUnifiedAsyncTaskExceptionProperty` | `true` | Legacy compatibility option; error properties are generated when a handler uses `out string`. |
 | `GeneratePropertyLabels` | `true` | Generates `XLabel` from `[Display(Name = ...)]`. |
 | `GeneratePropertyDescriptions` | `true` | Generates `XDescription` from `[Display(Description = ...)]`. |
 
@@ -784,16 +792,21 @@ For each notified task X:
 
 | Member | Description |
 | --- | --- |
-| `Task X(...)` / `Task<T> X(...)` | The public wrapper. |
-| `bool XIsRunning` | True while X runs. |
-| `string? XTaskExceptionMessage` | Message of X's last exception. |
+| `Task X(...)` / `Task<T> X(...)` | The public wrapper. It stays running until all concurrent calls to X finish. |
+| `bool XIsRunning` | True while at least one call to X runs. |
+
+For each `[NotifyExceptions]` method X:
+
+| Member | Description |
+| --- | --- |
+| `ReturnType X(...)` | The public synchronous wrapper, with the same parameters and return type as the private method. It has no running or busy state. |
 
 Once per view model:
 
 | Member | Description |
 | --- | --- |
 | `bool IsBusy` | True while any task runs. |
-| `string? AsyncTaskExceptionMessage`, `bool AsyncTaskErrorExists` | Last exception message of any task; whether one is set. |
+| `string? AsyncTaskExceptionMessage`, `bool AsyncTaskErrorExists` | Generated only when at least one resolved exception handler uses `out string`; the latest non-empty message and whether one is set. |
 | `bool IsValid`, `bool TriggerModelValidation()`, `event Action<TViewModel>? IsValidChanged` | Form validation. |
 | `event PropertyChangedEventHandler? PropertyChanged`, `void OnPropertyChanged(string)` | The `INotifyPropertyChanged` implementation. |
 
@@ -810,7 +823,7 @@ With a nullable base field (`private DepartmentDto? _department`), nested proper
 
 ### Names you can depend on
 
-`[DependsOn]` accepts any notified or nested property, plus: `IsValid`, `XIsValid`, `IsBusy`, `XIsRunning`, `AsyncTaskExceptionMessage`, and `XException` for task X's own message.
+`[DependsOn]` accepts any notified or nested property, plus: `IsValid`, `XIsValid`, `IsBusy`, `XIsRunning`, `AsyncTaskExceptionMessage`, and `AsyncTaskErrorExists` when error-message handlers cause those members to be generated.
 
 ## More techniques
 
@@ -997,6 +1010,14 @@ ViewModelPlus reports errors at build time. A member that breaks a rule is not g
 | VM020 | `[PropertyValidator]` target property does not exist | Use `nameof` of the generated property. |
 | VM021 | Property validator does not have exactly one parameter of the property's exact type | Match the type, including `?`. |
 | VM022 | `[ModelValidator]` method has parameters | Remove them. |
+| VM023 | `HandleException` has an invalid signature or the first parameter is not an exception type | Use `void HandleException(TException ex)` or `void HandleException(TException ex, out string message)`. |
+| VM024 | More than one handler in the same scope handles the same exception type | Keep one handler for each exception type in each class. |
+| VM025 | `ViewModelPlusGlobals` or its handler is not accessible to generated view-model code | Use a `public` or `internal` non-file-local globals class and accessible handlers. |
+| VM026 | `ViewModelPlusGlobals` is not `static` | Declare the class `public static` or `internal static`. |
+| VM027 | `[NotifyExceptions]` method is not private | Make it private. |
+| VM028 | `[NotifyExceptions]` method is asynchronous | Remove `async`; use `[NotifyTask]` instead. |
+| VM029 | `[NotifyExceptions]` method returns `Task` / `Task<T>` | Use `[NotifyTask]` for asynchronous methods. |
+| VM030 | `[NotifyExceptions]` method name starts with an uppercase letter | Rename it to start with a lowercase letter or `_`. |
 | VM001, VM002, VM005, VM007, VM009 | An attribute's arguments could not be read | Pass compile-time constants (`nameof`, string literals) in the documented constructor forms. |
 
 ## Limitations
@@ -1016,8 +1037,9 @@ Each row states what is not supported, what happens if you run into it, and what
 | **Validation is synchronous.** | Validators cannot await (for example, to check a value against a server). | Run the check in a `[NotifyTask]`, store the result, then call the trigger methods. |
 | **One `[ModelValidator]` per class.** | If several are declared, only the last is used, with no error. | Combine the rules in one method. |
 | **No `INotifyDataErrorInfo`.** | Framework error visuals (for example WPF's `Validation.ErrorTemplate`) do not react. | Bind `XIsValid` and `XValidationError` as shown in [Showing validation in XAML](#showing-validation-in-xaml). |
-| **Task exceptions are rethrown.** | An exception not handled inside the task reaches the caller. | Map exceptions inside the task and catch at the call site ([step 5](#step-5-errors-and-exception-mapping)). |
-| **Starting any task clears the page-level error.** | `AsyncTaskExceptionMessage` describes the latest operation, so a task started by the page (for example a lazy load from `OnGetX`) hides an earlier error from another task. | Show errors that must persist from the task's own `XTaskExceptionMessage`, which only that task changes. |
+| **Unhandled task exceptions still propagate.** | Exceptions without a matching `HandleException` reach the caller; a handled value-returning task or synchronous method returns `default!`. | Add an appropriate handler and check returned values before success-only actions ([step 5](#step-5-errors-and-exception-mapping)). |
+| **Handled synchronous exceptions are treated as default results.** | `[NotifyExceptions]` suppresses matched exceptions and returns `default!` (plus default `out` values), so a value alone may not distinguish success from failure. | Check `AsyncTaskExceptionMessage`, or use a separate status property, before using the result. |
+| **Starting a wrapped operation clears the unified page-level error.** | `AsyncTaskExceptionMessage` represents the latest operation; starting a task with no active calls, or invoking a synchronous exception wrapper, removes an older message. | Store a separate view-model property when an error must remain visible across other operations. |
 | **Class shape is restricted.** | Nested, generic, or non-`public` view-model classes, and classes outside a namespace, fail to compile. | Use a top-level, non-generic, `public partial` class inside a namespace. |
 | **No inheritance between view models.** | A view model deriving from another hides the base `PropertyChanged` event; base-class properties stop updating the view. | Share code through composition or helper classes. |
 | **Class names must be unique per project.** | Two view models with the same name in different namespaces produce conflicting generated files. | Give view models distinct names. |
@@ -1033,11 +1055,11 @@ Each row states what is not supported, what happens if you run into it, and what
 
 **The control never shows the invalid look.** Check that its style defines a `ValidationStates` group with an "Invalid" state, that composite controls declare the group themselves, and that the attached property defaults to `true`.
 
-**An error disappears before the user reads it.** Another task started and cleared `AsyncTaskExceptionMessage`. Bind that error to the failing task's own `XTaskExceptionMessage` instead.
+**An error disappears before the user reads it.** Another task run started and cleared the unified `AsyncTaskExceptionMessage`. Keep persistent operation-specific state in your own notified property.
 
-**An error message stays after a successful retry.** The project uses a generator older than 1.1.88, which did not clear messages when a task starts. Upgrade the package.
+**An error message stays after a successful retry.** Use a generator that clears the unified message at the start of the next task run, and verify that at least one `HandleException` method uses `out string` so the property is generated.
 
-**`IsBusy` stays true.** A task failed with `HandleAsyncTaskExceptions = false`. Turn the option back on.
+**`IsBusy` stays true after an exception.** Verify that the task returns `Task` or `Task<T>` through `[NotifyTask]`; generated wrappers decrement their running count in `finally`, including for handled and propagated exceptions.
 
 **Generated members do not appear in the editor.** Build once; generated members appear after the generator runs. If they still do not appear, restart the IDE.
 
@@ -1063,7 +1085,7 @@ A getter calls `OnGetBase()` (for nested properties), then `OnGetX()`, then retu
 
 ### Dependency map
 
-`[DependsOn]`, `[AlsoNotify]`, the nested-property declarations and their `DependsOn` / `AlsoNotify` arguments are merged at compile time into one map from a source name to the names to re-notify. Each source re-notifies only its direct entries; the map is not followed further, which is why dependencies are one level deep. Generated state properties use these source keys: `IsValid`, `XIsValid`, `IsBusy`, `XIsRunning`, `AsyncTaskExceptionMessage`, and `XException` for a task's own message.
+`[DependsOn]`, `[AlsoNotify]`, the nested-property declarations and their `DependsOn` / `AlsoNotify` arguments are merged at compile time into one map from a source name to the names to re-notify. Each source re-notifies only its direct entries; the map is not followed further, which is why dependencies are one level deep. Generated state properties use these source keys: `IsValid`, `XIsValid`, `IsBusy`, `XIsRunning`, `AsyncTaskExceptionMessage`, and `AsyncTaskErrorExists` when an error-message handler exists.
 
 ### Validation pipeline
 
@@ -1080,31 +1102,77 @@ With `EmptyFormInitialValidationState = true`, a property's `XIsValid` returns `
 
 ### Task wrapper
 
+For a task with local or global exception handlers, the generated shape is equivalent to:
+
 ```csharp
+private int __XRunningCount;
+
 public async Task<T> X(args)
 {
-    // a new run starts: clear errors of the previous run
-    if (__XTaskExceptionMessage != null) XTaskExceptionMessage = null;
-    if (__asyncTaskExceptionMessage != null) AsyncTaskExceptionMessage = null;
+    if (Interlocked.Increment(ref __XRunningCount) == 1)
+    {
+        if (__asyncTaskExceptionMessage != null)
+            AsyncTaskExceptionMessage = null;
+        XIsRunning = true;
+    }
 
-    XIsRunning = true;
+    string? pendingError = null;
+    T result = default!;
     try
     {
-        var result = await x(args);
-        XIsRunning = false;
-        return result;
+        result = await x(args);
     }
-    catch (Exception ex)
+    catch (SomeException ex)
     {
-        XTaskExceptionMessage = ex.Message;
-        AsyncTaskExceptionMessage = ex.Message;
-        XIsRunning = false;
-        throw;
+        HandleException(ex, out string message);
+        if (!string.IsNullOrEmpty(message))
+            pendingError = message;
     }
+    finally
+    {
+        if (Interlocked.Decrement(ref __XRunningCount) == 0)
+            XIsRunning = false;
+    }
+
+    if (pendingError != null)
+        AsyncTaskExceptionMessage = pendingError;
+    return result;
 }
 ```
 
-The messages are cleared only when they hold a value, so a run that follows a successful one raises no notifications for them. Setting any `XIsRunning` recomputes `IsBusy` as the OR of all of them. Setting `AsyncTaskExceptionMessage` also raises `PropertyChanged("AsyncTaskErrorExists")`. With `HandleAsyncTaskExceptions = false` the `try/catch` is omitted, so a failure skips `XIsRunning = false`.
+`Interlocked` reference counting keeps `XIsRunning` and `IsBusy` true while overlapping calls to the same task are active. With no matching handler the wrapper contains only `try/finally`, so the exception propagates. With handlers, only matching exception types are caught; the most-derived catch appears first and local handlers override global handlers for the exact same type. The running count is decremented before a handler message is published. `AsyncTaskExceptionMessage` and `AsyncTaskErrorExists` are generated only if at least one resolved handler returns an `out string` message.
+
+### Synchronous exception wrapper
+
+`[NotifyExceptions]` emits a capitalized public method with the same signature. It clears the unified message, initializes `out` parameters, calls the private method, and uses the same resolved handlers as notified tasks:
+
+```csharp
+public bool ParseStudentId(string value, out int id)
+{
+    if (__asyncTaskExceptionMessage != null)
+        AsyncTaskExceptionMessage = null;
+
+    string? pendingError = null;
+    id = default!;
+    bool result = default!;
+    try
+    {
+        result = parseStudentId(value, out id);
+    }
+    catch (Exception ex)
+    {
+        HandleException(ex, out string message);
+        if (!string.IsNullOrEmpty(message))
+            pendingError = message;
+    }
+
+    if (pendingError != null)
+        AsyncTaskExceptionMessage = pendingError;
+    return result;
+}
+```
+
+No `IsRunning` or `IsBusy` members are generated for synchronous wrappers. If no handlers exist, the wrapper directly forwards to the original method. Matched exceptions are suppressed; unmatched exceptions and exceptions thrown by handlers propagate.
 
 ### Repository layout and packaging
 

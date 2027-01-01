@@ -390,6 +390,8 @@ namespace <#=NamespaceName#>
 		<#
 		}#>
 
+		// synchronous methods with exception handling
+		<#=GetSynchronousWrappers()#>
 
 		<#
 		if(Options.GenerateUnifiedBusyFlag)

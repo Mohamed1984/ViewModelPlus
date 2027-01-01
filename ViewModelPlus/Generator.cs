@@ -113,6 +113,19 @@ namespace ViewModelPlus
                     return NotifiedTask.Create(associatedMethod, attr);
                 });
 
+            var notifyExceptionsProvider = context.SyntaxProvider.ForAttributeWithMetadataName<NotifiedExceptionMethod>("ViewModelPlus." + nameof(NotifyExceptionsAttribute),
+                static (node, cancellationToken) =>
+                {
+                    var method = (MethodDeclarationSyntax)node;
+                    return method.IsValidSynchronousExceptionMethod();
+                },
+                static (context, cancellationToken) =>
+                {
+                    var attr = context.Attributes[0].CreateFromAttributeData<NotifyExceptionsAttribute>();
+                    var associatedMethod = (IMethodSymbol)context.TargetSymbol;
+                    return NotifiedExceptionMethod.Create(associatedMethod, attr);
+                });
+
             // Discover HandleException methods on [ExtendViewModel] classes and static ViewModelPlusGlobals classes
             var exceptionHandlerProvider = context.SyntaxProvider.CreateSyntaxProvider(
                 static (node, cancellationToken) =>
@@ -201,7 +214,23 @@ namespace ViewModelPlus
                     taskNotifiers: attachedData.Where(e => e.FullClassName == classDescriptor.FullClassName).ToEquatableSet());
                 });
 
-            var viewModelsWithHandlers = viewModelsWithTasks
+            var viewModelsWithExceptionMethods = viewModelsWithTasks
+                .Combine(notifyExceptionsProvider.Collect())
+                .Select(
+                static (classDataTuple, cancellationToken) =>
+                {
+                    var classDescriptor = classDataTuple.Left.classDescriptor;
+                    var notifiedProperties = classDataTuple.Left.notifiedProperties;
+                    var dependsOn = classDataTuple.Left.dependsOn;
+                    var propertyValidators = classDataTuple.Left.propertyValidators;
+                    var modelValidator = classDataTuple.Left.modelValidator;
+                    var taskNotifiers = classDataTuple.Left.taskNotifiers;
+                    var attachedData = classDataTuple.Right;
+                    return (classDescriptor, notifiedProperties, dependsOn, propertyValidators, modelValidator,
+                    taskNotifiers, exceptionNotifiers: attachedData.Where(e => e.FullClassName == classDescriptor.FullClassName).ToEquatableSet());
+                });
+
+            var viewModelsWithHandlers = viewModelsWithExceptionMethods
                 .Combine(exceptionHandlerProvider.Collect())
                 .Select(
                 static (classDataTuple, cancellationToken) =>
@@ -212,6 +241,7 @@ namespace ViewModelPlus
                     var propertyValidators = classDataTuple.Left.propertyValidators;
                     var modelValidator = classDataTuple.Left.modelValidator;
                     var taskNotifiers = classDataTuple.Left.taskNotifiers;
+                    var exceptionNotifiers = classDataTuple.Left.exceptionNotifiers;
                     var allHandlers = classDataTuple.Right;
 
                     var localHandlers = allHandlers
@@ -223,7 +253,7 @@ namespace ViewModelPlus
                         .ToEquatableSet();
 
                     return (classDescriptor, notifiedProperties, dependsOn, propertyValidators, modelValidator,
-                    taskNotifiers, localHandlers, globalHandlers);
+                    taskNotifiers, exceptionNotifiers, localHandlers, globalHandlers);
                 });
 
             context.RegisterSourceOutput(viewModelsWithHandlers,
@@ -235,12 +265,13 @@ namespace ViewModelPlus
                     var propertyValidators = viewModel.propertyValidators;
                     var modelValidators = viewModel.modelValidator;
                     var notifiedTasks = viewModel.taskNotifiers;
+                    var notifiedExceptionMethods = viewModel.exceptionNotifiers;
                     var localHandlers = viewModel.localHandlers;
                     var globalHandlers = viewModel.globalHandlers;
 
                     var analyzer = new ViewModelAnalyzer(classDescriptor, notifiedProperties,
                         dependsOn, propertyValidators, modelValidators, notifiedTasks,
-                        localHandlers, globalHandlers);
+                        notifiedExceptionMethods, localHandlers, globalHandlers);
 
                     var dotPos = viewModel.classDescriptor.FullClassName.LastIndexOf('.');
 
@@ -484,6 +515,23 @@ namespace ViewModelPlus
                 });
 
             context.RegisterSourceOutput(notifyTaskDiagnostics, (context, diagnostics) =>
+            {
+                foreach (var d in diagnostics)
+                    context.ReportDiagnostic(d);
+            });
+
+            var notifyExceptionsDiagnostics = context.SyntaxProvider
+                .ForAttributeWithMetadataName("ViewModelPlus." + nameof(NotifyExceptionsAttribute),
+                static (node, cancellationToken) => node is MethodDeclarationSyntax,
+                static (context, cancellationToken) =>
+                {
+                    DiagnosticCollector dc = new();
+                    var method = (IMethodSymbol)context.TargetSymbol;
+                    method.CheckSynchronousExceptionMethod(dc);
+                    return dc.Diagnostics.ToEquatableSet();
+                });
+
+            context.RegisterSourceOutput(notifyExceptionsDiagnostics, (context, diagnostics) =>
             {
                 foreach (var d in diagnostics)
                     context.ReportDiagnostic(d);

@@ -843,6 +843,26 @@ namespace ViewModelPlus
             }
         }
 
+        public static bool IsValidSynchronousExceptionMethod(this MethodDeclarationSyntax method)
+        {
+            if (!method.Modifiers.Any(modifier => modifier.ValueText == "private"))
+                return false;
+            if (method.Modifiers.Any(modifier => modifier.ValueText == "async"))
+                return false;
+
+            var returnType = method.ReturnType.ToString();
+            if (returnType == "Task"
+                || returnType.StartsWith("Task<")
+                || returnType == "System.Threading.Tasks.Task"
+                || returnType.StartsWith("System.Threading.Tasks.Task<")
+                || returnType == "global::System.Threading.Tasks.Task"
+                || returnType.StartsWith("global::System.Threading.Tasks.Task<"))
+                return false;
+
+            CapitalizeFirstLetter(method.Identifier.ValueText, out var modified);
+            return modified;
+        }
+
         public static void CheckAsyncTask(this IMethodSymbol m, DiagnosticCollector diagnostic)
         {
             var loc = m.Locations.FirstOrDefault();
@@ -884,6 +904,42 @@ namespace ViewModelPlus
                     $"The method {m.Name} must start with small letter or underscore _", "ViewModelPlus",
                     DiagnosticSeverity.Error, true);
                 diagnostic.Add(ddesc);
+            }
+        }
+
+        public static void CheckSynchronousExceptionMethod(this IMethodSymbol method, DiagnosticCollector diagnostic)
+        {
+            diagnostic.SetCurrentLocation(method.Locations.FirstOrDefault());
+
+            if (method.DeclaredAccessibility != Accessibility.Private)
+            {
+                diagnostic.Add(new DiagnosticDescriptor("VM027", "Invalid access modifier",
+                    $"The method {method.Name} must be private", "ViewModelPlus",
+                    DiagnosticSeverity.Error, true));
+            }
+
+            if (method.IsAsync)
+            {
+                diagnostic.Add(new DiagnosticDescriptor("VM028", "Method must be synchronous",
+                    $"The method {method.Name} cannot be asynchronous", "ViewModelPlus",
+                    DiagnosticSeverity.Error, true));
+            }
+
+            if (method.ReturnType is INamedTypeSymbol returnType
+                && returnType.Name == "Task"
+                && returnType.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks")
+            {
+                diagnostic.Add(new DiagnosticDescriptor("VM029", "Method return type cannot be Task",
+                    $"The method {method.Name} must not return Task; use NotifyTask for asynchronous methods", "ViewModelPlus",
+                    DiagnosticSeverity.Error, true));
+            }
+
+            CapitalizeFirstLetter(method.Name, out var modified);
+            if (!modified)
+            {
+                diagnostic.Add(new DiagnosticDescriptor("VM030", "Invalid method name",
+                    $"The method {method.Name} must start with a lowercase letter or underscore _", "ViewModelPlus",
+                    DiagnosticSeverity.Error, true));
             }
         }
     }

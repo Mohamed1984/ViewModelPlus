@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Text;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -41,6 +42,7 @@ internal partial class VMTemplate
             ref depManager, out modelValidatorName);
 
         AsyncTaskDescriptors = analyzer.GetAsyncTaskDescriptors().ToList();
+        SynchronousMethodDescriptors = analyzer.GetSynchronousMethodDescriptors().ToList();
 
         ExceptionHandlers = analyzer.GetResolvedExceptionHandlers();
 
@@ -61,11 +63,90 @@ internal partial class VMTemplate
 
     internal IReadOnlyList<AsyncTaskDescriptor> AsyncTaskDescriptors { private set; get; } = Array.Empty<AsyncTaskDescriptor>();
 
+    internal IReadOnlyList<SynchronousMethodDescriptor> SynchronousMethodDescriptors { private set; get; } = Array.Empty<SynchronousMethodDescriptor>();
+
     internal IReadOnlyList<ExceptionHandlerDescriptor> ExceptionHandlers { private set; get; } = Array.Empty<ExceptionHandlerDescriptor>();
 
     internal bool HasErrorMessageProperty { private set; get; }
 
     private PropertyDependencyManager depManager = new PropertyDependencyManager();
+
+    private string GetSynchronousWrappers()
+    {
+        var source = new StringBuilder();
+
+        foreach (var method in SynchronousMethodDescriptors)
+        {
+            source.AppendLine();
+            source.AppendLine($"\t\tpublic {method.ReturnTypeName} {method.ModifiedMethodName}{method.GenericTypeParameterList}({method.ParameterListDeclaration})");
+            foreach (var constraint in method.GenericConstraintClauses.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                source.AppendLine($"\t\t\t{constraint}");
+            source.AppendLine("\t\t{");
+
+            if (HasErrorMessageProperty)
+            {
+                source.AppendLine("\t\t\tif (__asyncTaskExceptionMessage != null)");
+                source.AppendLine("\t\t\t\tAsyncTaskExceptionMessage = null;");
+                source.AppendLine();
+                source.AppendLine("\t\t\tstring? __pendingError = null;");
+            }
+
+            foreach (var initializer in method.OutParameterInitializers.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                source.AppendLine($"\t\t\t{initializer}");
+
+            if (!method.ReturnsVoid && ExceptionHandlers.Count > 0)
+                source.AppendLine($"\t\t\t{method.ReturnTypeName} __result = default!;");
+
+            if (ExceptionHandlers.Count == 0)
+            {
+                if (method.ReturnsVoid)
+                    source.AppendLine($"\t\t\t{method.OriginalMethodName}({method.ParameterList});");
+                else
+                    source.AppendLine($"\t\t\treturn {method.OriginalMethodName}({method.ParameterList});");
+            }
+            else
+            {
+                source.AppendLine("\t\t\ttry");
+                source.AppendLine("\t\t\t{");
+                if (method.ReturnsVoid)
+                    source.AppendLine($"\t\t\t\t{method.OriginalMethodName}({method.ParameterList});");
+                else
+                    source.AppendLine($"\t\t\t\t__result = {method.OriginalMethodName}({method.ParameterList});");
+                source.AppendLine("\t\t\t}");
+
+                foreach (var handler in ExceptionHandlers)
+                {
+                    source.AppendLine($"\t\t\tcatch ({handler.ExceptionTypeFullName} __ex)");
+                    source.AppendLine("\t\t\t{");
+                    if (handler.HasOutMessage)
+                    {
+                        source.AppendLine($"\t\t\t\t{handler.InvocationPrefix}HandleException(__ex, out string __msg);");
+                        source.AppendLine("\t\t\t\tif (!string.IsNullOrEmpty(__msg))");
+                        source.AppendLine("\t\t\t\t\t__pendingError = __msg;");
+                    }
+                    else
+                    {
+                        source.AppendLine($"\t\t\t\t{handler.InvocationPrefix}HandleException(__ex);");
+                    }
+                    source.AppendLine("\t\t\t}");
+                }
+
+                if (HasErrorMessageProperty)
+                {
+                    source.AppendLine();
+                    source.AppendLine("\t\t\tif (__pendingError != null)");
+                    source.AppendLine("\t\t\t\tAsyncTaskExceptionMessage = __pendingError;");
+                }
+
+                if (!method.ReturnsVoid)
+                    source.AppendLine("\t\t\treturn __result;");
+            }
+
+            source.AppendLine("\t\t}");
+        }
+
+        return source.ToString();
+    }
 
     public string nullitySymbol(PropertyDescriptor pd)
     {

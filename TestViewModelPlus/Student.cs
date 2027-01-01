@@ -63,7 +63,11 @@ namespace TestViewModelPlus
 			return;
 		}
 
-		
-
+		[NotifyExceptions]
+		private bool parseStudentId(string value, out int id)
+		{
+			id = int.Parse(value);
+			return true;
+		}
 	}
 }

@@ -15,6 +15,7 @@ internal class ViewModelAnalyzer
         EquatableSet<PropertyValidator> propertyValidators,
         ClassModelValidator? classModelValidator,
         EquatableSet<NotifiedTask> notifiedTasks,
+        EquatableSet<NotifiedExceptionMethod> notifiedExceptionMethods,
         EquatableSet<ExceptionHandlerDescriptor> localExceptionHandlers,
         EquatableSet<ExceptionHandlerDescriptor> globalExceptionHandlers)
     {
@@ -24,6 +25,7 @@ internal class ViewModelAnalyzer
         _propertyValidators = propertyValidators;
         _classModelValidator = classModelValidator;
         _notifiedTasks = notifiedTasks;
+        _notifiedExceptionMethods = notifiedExceptionMethods;
         _localExceptionHandlers = localExceptionHandlers;
         _globalExceptionHandlers = globalExceptionHandlers;
     }
@@ -34,12 +36,18 @@ internal class ViewModelAnalyzer
     private EquatableSet<PropertyValidator> _propertyValidators;
     private ClassModelValidator? _classModelValidator;
     private EquatableSet<NotifiedTask> _notifiedTasks;
+    private EquatableSet<NotifiedExceptionMethod> _notifiedExceptionMethods;
     private EquatableSet<ExceptionHandlerDescriptor> _localExceptionHandlers;
     private EquatableSet<ExceptionHandlerDescriptor> _globalExceptionHandlers;
 
     public IEnumerable<AsyncTaskDescriptor> GetAsyncTaskDescriptors()
     {
         return _notifiedTasks.Select(e => e.AsyncTaskDescriptor);
+    }
+
+    public IEnumerable<SynchronousMethodDescriptor> GetSynchronousMethodDescriptors()
+    {
+        return _notifiedExceptionMethods.Select(e => e.SynchronousMethodDescriptor);
     }
 
     public IReadOnlyList<ExceptionHandlerDescriptor> GetResolvedExceptionHandlers()

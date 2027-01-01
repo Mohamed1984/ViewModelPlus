@@ -295,6 +295,32 @@ namespace ViewModelPlus
 	}
 
 	[AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
+	public sealed class NotifyExceptionsAttribute : Attribute, IEquatable<NotifyExceptionsAttribute>
+	{
+		public bool Equals(NotifyExceptionsAttribute other) => true;
+
+		public override bool Equals(object obj)
+		{
+			if (obj is NotifyExceptionsAttribute a)
+				return Equals(a);
+			else
+				return false;
+		}
+
+		public override int GetHashCode() => 0;
+
+		public static bool operator ==(NotifyExceptionsAttribute This, NotifyExceptionsAttribute other)
+		{
+			return This.Equals(other);
+		}
+
+		public static bool operator !=(NotifyExceptionsAttribute This, NotifyExceptionsAttribute other)
+		{
+			return !This.Equals(other);
+		}
+	}
+
+	[AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
 	public sealed class PropertyValidatorAttribute : Attribute, IEquatable<PropertyValidatorAttribute>
 	{
 		public PropertyValidatorAttribute(string targetProperty)
